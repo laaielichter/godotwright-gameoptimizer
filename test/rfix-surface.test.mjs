@@ -466,3 +466,25 @@ test("status: a baseline labelled fly-baseline or mobile-baseline (the MCP promp
     d.cleanup();
   }
 });
+
+test("costmap rejects non-positive view_distance and allows valid values", async () => {
+  for (const bad of ["-5", "0"]) {
+    const r = await cli(["costmap", "--view-distance", bad]);
+    assert.equal(r.code, 2);
+    assert.match(r.err, new RegExp(`--view-distance must be a number greater than 0, got ${bad}\\.`));
+  }
+  for (const bad of [-5, 0]) {
+    const r = await tool("optimizer_costmap", { view_distance: bad });
+    assert.ok(r.error || r.result?.isError);
+    assert.match(text(r), new RegExp(`--view-distance must be a number greater than 0, got ${bad}\\.`));
+  }
+  const d = demo();
+  try {
+    for (const extra of [[], ["--view-distance", "500"]]) {
+      const r = await cli(["costmap", d.dir, ...extra]);
+      assert.equal(r.code, 0);
+    }
+  } finally {
+    d.cleanup();
+  }
+});

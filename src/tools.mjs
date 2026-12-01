@@ -230,7 +230,7 @@ export const TOOLS = [
         project: projectProp,
         scene: sceneProp,
         cell_size: { type: "number", description: "Cell size in metres. Default: chosen from the size of the world." },
-        view_distance: { type: "number", description: "How far the camera sees objects that have no visibility range, in metres (default 1000)." },
+        view_distance: { type: "number", exclusiveMinimum: 0, description: "How far the camera sees objects that have no visibility range, in metres (default 1000)." },
         cells: { type: "boolean", description: "Also return every cell (can be thousands). Default false." },
       },
     },
