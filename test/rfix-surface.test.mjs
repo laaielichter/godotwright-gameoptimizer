@@ -379,6 +379,60 @@ test("batches: answered as JSON-RPC 2.0 says on a 2025-03-26 connection, one Inv
   assert.equal((await handle([{ jsonrpc: "2.0", id: 2, method: "ping" }])).error.code, -32600, "handle without a session");
 });
 
+// ---- unused --limit -----------------------------------------------------------------------------------------------
+
+test("unused --limit must be a whole number of at least 1", async () => {
+  const d = demo();
+  try {
+    mkdirSync(join(d.dir, "old"));
+    const pngs = readdirSync(join(d.dir, "textures")).filter((f) => f.endsWith(".png"));
+    for (const [index, png] of pngs.slice(0, 3).entries()) {
+      copyFileSync(join(d.dir, "textures", png), join(d.dir, "old", `unused_${index}.png`));
+    }
+
+    for (const [limit, re] of [
+      ["0", /^error: --limit must be a whole number of at least 1, got 0\./],
+      ["-3", /^error: --limit must be a whole number of at least 1, got -3\./],
+      ["2.5", /^error: --limit must be a whole number, got 2\.5\./],
+    ]) {
+      const r = await cli(["unused", "--limit", limit, "--json", d.dir]);
+      assert.equal(r.code, 2, `unused --limit ${limit}`);
+      assert.match(r.err, re);
+      assert.equal(r.out, "", `unused --limit ${limit} prints no report`);
+    }
+
+    for (const [limit, re] of [
+      [0, /^--limit must be a whole number of at least 1, got 0\./],
+      [-3, /^--limit must be a whole number of at least 1, got -3\./],
+      [2.5, /^--limit must be a whole number, got 2\.5\./],
+    ]) {
+      const m = await tool("optimizer_unused", { project: d.dir, limit });
+      assert.equal(m.result.isError, true, `limit ${limit}`);
+      assert.match(text(m), re);
+    }
+
+    const props = toolByName.get("optimizer_unused").inputSchema.properties;
+    assert.deepEqual([props.limit.type, props.limit.minimum], ["integer", 1]);
+
+    const omitted = await cli(["unused", "--json", d.dir]);
+    assert.equal(omitted.code, 0);
+
+    const valid = await cli(["unused", "--limit", "2", "--json", d.dir]);
+    assert.equal(valid.code, 0);
+    const report = JSON.parse(valid.out);
+    const listed = report.folders.reduce((count, folder) => count + folder.list.length, 0);
+    assert.equal(listed, 2);
+
+    const mcpDefault = await tool("optimizer_unused", { project: d.dir });
+    assert.notEqual(mcpDefault.result.isError, true);
+
+    const mcpValid = await tool("optimizer_unused", { project: d.dir, limit: 2 });
+    assert.notEqual(mcpValid.result.isError, true);
+  } finally {
+    d.cleanup();
+  }
+});
+
 // ---- optimizer_unused folders -----------------------------------------------------------------------------------
 
 test("unused: folder res://, ./, . and the project root mean the whole project; another folder says nothing is unused under it", () => {
