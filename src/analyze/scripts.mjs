@@ -3,7 +3,7 @@ import { scanScript, loopBound } from "../godot/gdscript.mjs";
 
 const RULES = [
   // Per-frame lookups.
-  { id: "script/lookup-every-frame", scope: "hot", severity: "medium", re: /\b(get_node\(|get_node_or_null\(|find_child\(|find_children\(|get_nodes_in_group\(|get_first_node_in_group\(|find_node\(|get_tree\(\)\.root\.find)|(?<![\w"'])\$[A-Za-z_"%]|(?:(?<![\w"')\]]\s*)|(?<=(?<![\w.])(?:return|if|elif|while|and|or|not|in|match|await|else|when)\s+))%[A-Za-z_]\w*/, title: "Node lookups every frame", detail: "Each lookup walks the scene tree by name. Store the node once in an @onready variable; cache group results and refresh them when the group changes.", category: "scripts" },
+  { id: "script/lookup-every-frame", scope: "hot", severity: "medium", re: /\b(get_node\(|get_node_or_null\(|find_child\(|find_children\(|get_nodes_in_group\(|get_first_node_in_group\(|find_node\(|get_tree\(\)\.root\.find)|(?<![\w"'])\$[A-Za-z_"%]/, also: uniqueNameLookup, title: "Node lookups every frame", detail: "Each lookup walks the scene tree by name. Store the node once in an @onready variable; cache group results and refresh them when the group changes.", category: "scripts" },
   { id: "script/load-in-frame", scope: "hot", severity: "high", re: /(?<![\w.])(load|ResourceLoader\.load)\(/, title: "Blocking load() on a per-frame path", detail: "load() reads and parses the file on the main thread: the frame waits. Preload it, or request it with ResourceLoader.load_threaded_request and fetch it when ready (GOSpawnQueue.instantiate_async does both).", category: "hitches" },
   { id: "script/print-every-frame", scope: "hot-direct", severity: "low", re: /(?<![\w.])(print|prints|print_debug|print_rich)\(/, title: "print() every frame", detail: "Printing is slow (it locks and flushes stdout) and floods the log. Guard it or remove it.", category: "scripts", noLoopNeeded: true, skipIfGuarded: true },
   { id: "script/children-copied-every-frame", scope: "hot", severity: "low", re: /\.get_children\(\)|\.duplicate\(|\.get_overlapping_bodies\(\)|\.get_overlapping_areas\(\)/, title: "Arrays allocated every frame", detail: "These calls build a new array each time. In a per-frame function that is steady garbage and cache misses; keep the list and update it on signals.", category: "scripts" },
@@ -26,6 +26,39 @@ const RULES = [
   { id: "script/physics-query-in-loop", scope: "hot-loop", severity: "medium", re: /\.(?:intersect_ray|intersect_shape|intersect_point|cast_motion)\(/, maxCalls: 16, title: "Physics space queries in a loop on a per-frame path", detail: "Each intersect_ray, intersect_shape, intersect_point or cast_motion call is its own query of the physics space (broadphase, then exact tests) with a new Dictionary or array for the result. In a loop that is many queries every frame, growing with the number of objects. Use one shape query that covers the area (intersect_shape with max_results), an Area3D or Area2D whose body_entered and body_exited signals keep the list, or spread the queries over frames (a few per frame, round robin).", category: "physics", gameOnly: true },
   { id: "script/image-pixel-loop", scope: "nested-loop", severity: "medium", re: /\.(?:get_pixel|set_pixel|get_pixelv|set_pixelv)\(/, maxCalls: 16384, title: "Image pixels read or written one by one in nested loops", detail: "get_pixel and set_pixel are one engine call each, with a Color conversion: a 1024x1024 image is a million calls on the main thread. Work on the bytes instead: get_data() gives a PackedByteArray to read or change in bulk (write it back with set_data or Image.create_from_data), fill_rect and blit_rect do whole areas in one call, and per-pixel work every frame belongs in a shader.", category: "hitches", gameOnly: true },
 ];
+
+// `%Name` as a node lookup, not the modulo or format operator: nothing before it that ends a value (a word, a
+// quote, a closing bracket), or a keyword before it (`return %Health`). Written as a scan, not as one regular
+// expression with a `\s*` lookbehind: that one took quadratic time on a long line (a 60 KB string took 12 s).
+const VALUE_END = /[\w"')\]]/;
+const KEYWORD_BEFORE = /(?<![\w.])(?:return|if|elif|while|and|or|not|in|match|await|else|when)$/;
+function uniqueNameLookup(code) {
+  for (let at = code.indexOf("%"); at >= 0; at = code.indexOf("%", at + 1)) {
+    const next = code.charCodeAt(at + 1);
+    if (!((next >= 65 && next <= 90) || (next >= 97 && next <= 122) || next === 95)) continue;
+    let i = at - 1;
+    while (i >= 0 && (code[i] === " " || code[i] === "\t")) i--;
+    if (i < 0 || !VALUE_END.test(code[i])) return true;
+    // A keyword needs a space after it; the 8 characters before are enough to read the longest one (return, await).
+    if (i < at - 1 && KEYWORD_BEFORE.test(code.slice(Math.max(0, i - 7), i + 1))) return true;
+  }
+  return false;
+}
+const matches = (r, part) => r.re.test(part) || (r.also ? r.also(part) : false);
+
+// What a lambda written at the end of `before` is handed to. "later": assigned to a variable or connected to a
+// signal, so its body runs when it is called, not on this line. "now": an argument of a call that runs it at once.
+const LAMBDA_ASSIGNED = /(?:^|[^\w.])(?:var\s+)?([A-Za-z_]\w*)\s*(?::\s*[\w.]*\s*)?:?=\s*$/;
+const LAMBDA_CONNECTED = /\bconnect\s*\(\s*(?:[^()]*,\s*)?$/;
+function lambdaRuns(before, fn) {
+  const m = LAMBDA_ASSIGNED.exec(before);
+  if (m) {
+    // Called in this function (cb.call(), cb.callv(), cb.call_deferred()): the body is this function's work.
+    const called = new RegExp(`(?<![\\w.])${m[1]}\\s*\\.\\s*(?:call|callv|call_deferred)\\s*\\(`);
+    return fn.lines.some((x) => called.test(x.code)) ? "now" : "later";
+  }
+  return LAMBDA_CONNECTED.test(before) ? "later" : "now";
+}
 
 const CALL = /(?<![.\w])([A-Za-z_]\w*)\s*\(/g;
 // Callbacks Godot calls every frame or physics tick while the node processes.
@@ -100,7 +133,12 @@ function annotate(fn) {
     const lambda = free.search(/\bfunc\b/);
     if (lambda >= 0) free = free.slice(0, lambda); // a lambda body runs later, not now
     const editorIf = kw === "if" && /^if\s+Engine\.is_editor_hint\(\)\s*:/.test(code);
-    out.push({ free, depth: stack.length, loops: stack.filter((b) => b.kind === "loop").map((b) => b.bound), editor: editorOnly || editorIf || stack.some((b) => b.kind === "editor"), thread: stack.some((b) => b.kind === "thread") });
+    // `now`: the line without the body of a lambda that is only stored or connected (it runs when called).
+    let now = stack.some((b) => b.later) ? "" : l.code;
+    const at = now.search(/\bfunc\b/);
+    const later = at >= 0 && lambdaRuns(now.slice(0, at), fn) === "later";
+    if (later) now = now.slice(0, at);
+    out.push({ free, now, depth: stack.length, loops: stack.filter((b) => b.kind === "loop").map((b) => b.bound), editor: editorOnly || editorIf || stack.some((b) => b.kind === "editor"), thread: stack.some((b) => b.kind === "thread") });
     const cond = colon >= 0 ? code.slice(2, colon) : "";
     const returns = colon >= 0 && /^return\b/.test(code.slice(colon + 1).trim());
     if (returns && THROTTLE.test(cond)) throttled = true;
@@ -120,7 +158,7 @@ function annotate(fn) {
     else if (hkw === "if" && /^if\s+Engine\.is_editor_hint\(\)\s*:/.test(text)) kind = "editor";
     else if (hkw === "for" || hkw === "while") kind = "loop";
     else if (hkw) kind = "cond";
-    stack.push({ indent: head.indent, kind, kw: hkw, cond: hcond, bound: hkw === "for" ? loopBound(text) : Infinity });
+    stack.push({ indent: head.indent, kind, later: kind === "lambda" && later, kw: hkw, cond: hcond, bound: hkw === "for" ? loopBound(text) : Infinity });
   }
   return out;
 }
@@ -214,10 +252,11 @@ const CS_KEYWORDS = new Set(["if", "for", "foreach", "while", "switch", "catch",
  */
 export function physicsCallsOutsidePhysics(project) {
   const out = [];
-  const skip = (f) => f.startsWith("addons/gameoptimizer/") || /(^|\/)(tests?|qa|gut|gdunit4?)\//.test(f);
+  // The frameworks themselves and test suites (by what the script extends): not the game.
+  const skip = (f) => f.startsWith("addons/gameoptimizer/") || /(^|\/)addons\/(gut|gdUnit4?)\//i.test(f);
   for (const f of project.ext(".gd")) {
     const text = skip(f) ? null : project.text(f);
-    if (!text || !PHYSICS_CALL.test(text)) continue;
+    if (!text || !PHYSICS_CALL.test(text) || TEST_SCRIPT.test(text)) continue;
     const scan = scanScript(text);
     if ((scan.toolScript && /extends\s+Editor/.test(text)) || /2D$/.test(scan.extends ?? "")) continue;
     const inPhysics = reachable(scan, frameRoots(scan).physics, (fn, i) => fn.lines[i].code);
@@ -243,28 +282,71 @@ export function physicsCallsOutsidePhysics(project) {
   return out;
 }
 
-export function analyzeScripts(project, { maxFiles = 4000 } = {}) {
+/** Scripts the script rules read at most; a project with more gets `truncated` in the audit, never a silent cut. */
+export const MAX_SCRIPTS = 20000;
+const EDITOR_SCRIPT = /^[ \t]*extends[ \t]+Editor\w*/m;
+const SKIP_REASONS = {
+  addon: "in addons/: third-party or plugin code, not the game's own scripts",
+  test: "a test suite (extends GutTest or GdUnitTestSuite): it runs in the test runner, not in the game",
+  editor: "an editor script (extends an Editor... class): it runs in the editor, not in the game",
+};
+const scriptLists = new WeakMap();
+/**
+ * The game's own GDScript files for the script rules: {files, skipped: {count, reasons: [{reason, count, examples}]},
+ * truncated: {scripts, scanned} | null}. Left out, and counted with the reason: addons/, test suites (by what the
+ * script extends, not by a folder called tools/, test/ or qa/, which hold game code as often as not) and editor
+ * scripts. More than `maxFiles` scripts are cut to that many, and `truncated` says so.
+ */
+export function gameScripts(project, { maxFiles = MAX_SCRIPTS } = {}) {
+  const cached = scriptLists.get(project);
+  if (cached && cached.maxFiles === maxFiles) return cached;
+  const files = [];
+  const why = new Map();
+  const skip = (kind, f) => {
+    if (!why.has(kind)) why.set(kind, { reason: SKIP_REASONS[kind], count: 0, examples: [] });
+    const w = why.get(kind);
+    w.count++;
+    if (w.examples.length < 5) w.examples.push(f);
+  };
+  let candidates = 0;
+  for (const f of project.ext(".gd")) {
+    if (/(^|\/)addons\//.test(f)) {
+      skip("addon", f);
+      continue;
+    }
+    if (++candidates > maxFiles) continue;
+    const text = project.text(f) ?? "";
+    if (TEST_SCRIPT.test(text)) skip("test", f);
+    else if (EDITOR_SCRIPT.test(text)) skip("editor", f);
+    else files.push(f);
+  }
+  const reasons = [...why.values()];
+  const out = { maxFiles, files, skipped: { count: reasons.reduce((n, r) => n + r.count, 0), reasons }, truncated: candidates > maxFiles ? { scripts: candidates, scanned: maxFiles } : null };
+  scriptLists.set(project, out);
+  return out;
+}
+
+export function analyzeScripts(project, { maxFiles = MAX_SCRIPTS } = {}) {
   const hits = new Map(); // rule id → [{file, line, func, code, via}]
   const rootSearch = [];
   const runtimeTextures = [];
   let processScripts = 0;
   let meshBuilders = 0;
   const builders = [];
-  // Tests, tools and third-party addons are not the game's frame.
-  const files = project.ext(".gd").filter((f) => !/(^|\/)(addons|tests?|qa|tools|gut|gdunit4?)\//.test(f)).slice(0, maxFiles);
+  // Third-party addons, test suites and editor scripts are not the game's frame; what is left out is reported.
+  const { files, skipped, truncated } = gameScripts(project, { maxFiles });
   const threadNames = new Set(files.flatMap((f) => threadEntries(project.text(f) ?? "")));
   for (const f of files) {
     const text = project.text(f);
     if (!text) continue;
     const scan = scanScript(text);
-    if (scan.toolScript && /extends\s+Editor/.test(text)) continue;
     const roots = frameRoots(scan).frame;
     if (scan.funcs.some((x) => x.name === "_process" || x.name === "_physics_process")) processScripts++;
     const threaded = /WorkerThreadPool|Thread\.new\(\)/.test(text);
     const code = scan.lines.map((l) => l.code).join("\n");
     const ann = new Map(scan.funcs.map((fn) => [fn, annotate(fn)]));
     // Calls from editor-only lines do not make a function part of the game's frame.
-    const hot = reachable(scan, roots, (fn, i) => (ann.get(fn)[i].editor ? "" : fn.lines[i].code));
+    const hot = reachable(scan, roots, (fn, i) => (ann.get(fn)[i].editor ? "" : ann.get(fn)[i].now));
     const frame = reachable(scan, roots, (fn, i) => (ann.get(fn)[i].editor ? "" : ann.get(fn)[i].free));
     const threadFns = reachable(scan, threadNames, (fn, i) => fn.lines[i].code);
     const instance = new Map(RULES.filter((r) => r.instance).map((r) => [r.id, instanceCalls(code, r.instance)]));
@@ -291,8 +373,9 @@ export function analyzeScripts(project, { maxFiles = 4000 } = {}) {
           if (r.id === "script/physics-query-in-loop" && !physics) continue; // TriangleMesh has an intersect_ray too
           // skipIfGuarded: only code that runs on every call (not under an if, elif, else, match or lambda, nor after
           // a throttling return) counts, so a debug print behind a key press is quiet and one in a loop is not.
-          const part = r.scope === "frame" || r.skipIfGuarded ? s.a.free : l.code;
-          if (!r.re.test(part) && !instance.get(r.id)?.test(part)) continue;
+          // Per-frame rules do not read the body of a lambda that is only stored or connected: it runs when called.
+          const part = r.scope === "frame" || r.skipIfGuarded ? s.a.free : PER_FRAME.has(r.scope) ? s.a.now : l.code;
+          if (!matches(r, part) && !instance.get(r.id)?.test(part)) continue;
           // unguardedOnly: only at the top level of the function, by block and not by column (two-space and
           // eight-space indents too): not inside an if, match, loop or lambda block, not the body of a one-line
           // `if x: ...`, a lambda or after a throttling return (all three are left out of `free`).
@@ -347,5 +430,5 @@ export function analyzeScripts(project, { maxFiles = 4000 } = {}) {
   }
   if (meshBuilders >= 3) out.push({ id: "script/mesh-built-on-main-thread", severity: "medium", category: "hitches", title: `${meshBuilders} functions build meshes in loops, with no threads in the script`, detail: "Generating geometry (SurfaceTool, ArrayMesh) on the main thread stalls the frame while the world builds or streams. Build the arrays in a WorkerThreadPool task and only assign the finished mesh on the main thread (call_deferred).", evidence: builders, metric: { functions: meshBuilders }, fix: null, risk: "code" });
   if (processScripts >= 200) out.push({ id: "script/many-process-callbacks", severity: "low", category: "scripts", title: `${processScripts} scripts have per-frame callbacks`, detail: "Every instance of each is called every frame, visible or not. Turn processing off for far or hidden objects (set_process(false) from a VisibleOnScreenNotifier3D, or process_mode on a streamed chunk), or move the loop into one manager that updates many objects.", metric: { scripts: processScripts }, fix: null, risk: "code" });
-  return { findings: out, scripts: files.length, processScripts };
+  return { findings: out, scripts: files.length, processScripts, skipped, truncated };
 }
