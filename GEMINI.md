@@ -27,6 +27,9 @@ A world built from code, or a game that is only a `.pck`: `optimizer_census {pro
 `optimizer_fix {fix: "policy"}`. Memory: `optimizer_textures {project}`. Files nothing uses:
 `optimizer_unused {project}`. CI budgets and SARIF: `optimizer_check {project}` with budgets in `gameoptimizer.json`.
 A Markdown summary for a pull request: `optimizer_report {project}`.
+The loop with proof, on a copy: `optimizer_experiment {project}` tries the plan's fixes one at a time, measures each
+several times and keeps only significant wins (`samples` replays recorded runs without Godot;
+`action: "judge"` judges two groups of runs of your own change).
 What the build weighs: `optimizer_size {project}`. The plan as a checklist: `optimizer_plan {project}`. Is this
 machine ready: `optimizer_doctor {project}`.
 
