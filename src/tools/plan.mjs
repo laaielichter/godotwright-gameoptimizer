@@ -29,6 +29,7 @@ const RISK_NOTE = {
   textures: "Changes .import files: the measure step re-imports. Check the picture at the stations.",
   audio: "Changes .import files: the measure step re-imports. Listen to a looping track once.",
   lods: "Changes .import files: the measure step re-imports.",
+  animation: "Changes .import files: the measure step re-imports. Watch the animations once: the optimizer drops keyframes it judges redundant.",
   lights: "Changes what is drawn far away: keep it only when the comparison says the picture is unchanged.",
   ranges: "Changes what is drawn far away: keep it only when the comparison says the picture is unchanged; tune pixels.",
   instancing: "Structural: never apply it without a baseline, and commit to git first. It trades nodes for draw calls: keep it only when the comparison on the target hardware is better.",
@@ -44,13 +45,14 @@ const EFFECT = {
   textures: "less texture and video memory",
   audio: "less memory for long sounds",
   lods: "fewer primitives for distant models",
+  animation: "smaller animations",
   lights: "fewer lights and shadow passes far from the camera",
   ranges: "fewer objects drawn and fewer shadow casters",
   instancing: "far fewer nodes; draw calls can go either way",
   partition: "only the chunks near the player are loaded: less memory, fewer nodes, shorter load",
   origin: "no jitter far from the origin",
 };
-const REIMPORT = new Set(["install", "textures", "audio", "lods"]);
+const REIMPORT = new Set(["install", "textures", "audio", "lods", "animation"]);
 const STRUCTURAL = new Set(["instancing", "partition", "origin"]);
 const KEEP = 'Keep the fix only on "improvement, picture unchanged". On "regression": optimizer_undo. On "mixed", "more hitches" or a changed picture: look, then tune or undo.';
 

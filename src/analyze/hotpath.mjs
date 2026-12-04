@@ -66,7 +66,21 @@ function params(scan, fn) {
   }).filter(Boolean);
 }
 
-const VAR = /^\s*(?:@\w+(?:\([^()]*\))?\s+)*(?:static\s+)?var\s+([A-Za-z_]\w*)\s*(:)?\s*([A-Za-z_][\w.\[\], ]*)?\s*(?:=\s*(.*))?$/;
+// A declaration, read by hand after the `var name` head: a single regular expression with a type and spaces next to
+// each other backtracks quadratically on a long line. Returns [, name, colon, type, init] like a match, or null.
+const VAR_HEAD = /^\s*(?:@\w+(?:\([^()]*\))?\s+)*(?:static\s+)?var\s+([A-Za-z_]\w*)/;
+const VAR_TYPE = /^(?:[A-Za-z_][\w.\[\], ]*)?$/;
+function matchVar(code) {
+  const h = VAR_HEAD.exec(code);
+  if (!h) return null;
+  let rest = code.slice(h[0].length).trimStart();
+  const colon = rest.startsWith(":") ? ":" : undefined;
+  if (colon) rest = rest.slice(1).trimStart();
+  const eq = rest.indexOf("=");
+  const head = (eq < 0 ? rest : rest.slice(0, eq)).trim();
+  if (!VAR_TYPE.test(head)) return null;
+  return [h[0], h[1], colon, head || undefined, eq < 0 ? undefined : rest.slice(eq + 1).trimStart()];
+}
 // An initial value that is plainly not a number or a vector: arithmetic on it is not what the rule is about.
 const NOT_NUMERIC = /^(?:["'&^$%\[{]|true\b|false\b|null\b|preload\b|load\b|get_node|[A-Z]\w*\.new\(|\w+\.instantiate\()/;
 
@@ -76,7 +90,7 @@ function declared(lines) {
   const typed = new Set();
   const arrays = new Set();
   for (const l of lines) {
-    const m = VAR.exec(l.code);
+    const m = matchVar(l.code);
     if (!m) continue;
     const [, name, colon, type, init] = m;
     const value = (init ?? "").trim();
@@ -92,7 +106,19 @@ function declared(lines) {
   return { untyped, typed, arrays };
 }
 
-const FOR = /^\s*for\s+([A-Za-z_]\w*)\s*(:)?[^:]*?\bin\s+(.+?):?\s*$/;
+// A for loop, read by hand for the same reason: [, name, colon, iterable] or null.
+const FOR_HEAD = /^\s*for\s+([A-Za-z_]\w*)\s*(:)?/;
+function matchFor(code) {
+  const h = FOR_HEAD.exec(code);
+  if (!h) return null;
+  const rest = code.slice(h[0].length);
+  const at = /^[^:]*?\bin\s+/.exec(rest);
+  if (!at) return null;
+  let over = rest.slice(at[0].length).trimEnd();
+  if (over.endsWith(":")) over = over.slice(0, -1);
+  if (!over) return null;
+  return [h[0], h[1], h[2], over];
+}
 
 function arithmeticOn(code, names) {
   const hit = [];
@@ -187,7 +213,7 @@ export function analyze(project, ctx = {}, { maxFiles = 4000 } = {}) {
       // A loop variable is untyped when it walks an untyped variable or a plain Array; over range(), a number or a
       // typed array GDScript knows its type.
       for (const l of fn.lines) {
-        const m = FOR.exec(l.code);
+        const m = matchFor(l.code);
         if (!m) continue;
         const over = m[3].trim();
         if (!m[2] && /^[A-Za-z_]\w*$/.test(over) && (names.has(over) || arrays.has(over))) names.add(m[1]);

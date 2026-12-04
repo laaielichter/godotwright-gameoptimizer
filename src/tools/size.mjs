@@ -42,7 +42,8 @@ export function sizeText(r) {
   L.push("", "By folder:");
   for (const g of r.by_folder.slice(0, 15)) L.push(`  ${pad(human(g.bytes), 12)}  ${pad(g.files, 6)} files  ${g.folder}`);
   if (r.by_folder.length > 15) L.push(`  ... ${r.by_folder.length - 15} more folders`);
-  L.push("", `Largest (${r.offset + 1} to ${r.offset + r.largest.length} of ${r.largest_total}):`);
+  if (!r.largest.length) L.push("", r.largest_total ? `Largest: none (offset ${r.offset} is past the ${r.largest_total} files)` : "Largest: none");
+  else L.push("", `Largest (${r.offset + 1} to ${r.offset + r.largest.length} of ${r.largest_total}):`);
   for (const x of r.largest) {
     L.push(`  ${pad(human(x.bytes), 12)}  ${x.type.padEnd(8)} ${x.file}${x.source ? `  (from ${x.source})` : ""}${x.estimated ? "  (estimated)" : ""}${x.encrypted ? "  (encrypted)" : ""}`);
     if (x.next) L.push(`              next: ${x.next.tool} ${JSON.stringify(Object.fromEntries(Object.entries(x.next.args).filter(([k]) => k !== "project")))}`);

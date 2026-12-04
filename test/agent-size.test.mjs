@@ -353,3 +353,35 @@ test("web: thread support needs cross-origin isolation, unless the PWA option ad
     t.cleanup();
   }
 });
+
+test("size: copies with names of different length are one duplicate group (the .import file is not part of the key)", () => {
+  const t = mini({
+    "export_presets.cfg": PRESETS(),
+    "art/rock.png": png(32, 91),
+    "art/rock.png.import": textureImport("art/rock.png"),
+    "art/rock_copy_with_a_long_name.png": png(32, 91),
+    "art/rock_copy_with_a_long_name.png.import": textureImport("art/rock_copy_with_a_long_name.png"),
+    "art/rok2.png": png(32, 91),
+    "art/rok2.png.import": textureImport("art/rok2.png"),
+  });
+  try {
+    const r = sizeReport(new Project(t.dir));
+    assert.equal(r.duplicates.groups, 1);
+    assert.deepEqual(r.duplicates.list[0].files, ["art/rock.png", "art/rock_copy_with_a_long_name.png", "art/rok2.png"]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("check: a shipped file name with a line break cannot start a workflow command in the log", { skip: process.platform === "win32" }, async () => {
+  const name = "data\n::error file=main.gd,line=1,title=Injected::forged\n.bin";
+  const t = mini({ "gameoptimizer.json": JSON.stringify({ budgets: { largest_file_mb_max: 0.5 } }), [name]: Buffer.alloc(1_000_000, 7) });
+  try {
+    const run = await cli(["check", t.dir]);
+    assert.equal(run.code, 1, run.err);
+    assert.match(run.out, /largest_file_mb_max.*FAIL/);
+    assert.ok(!run.out.split("\n").some((l) => l.startsWith("::")), run.out);
+  } finally {
+    t.cleanup();
+  }
+});

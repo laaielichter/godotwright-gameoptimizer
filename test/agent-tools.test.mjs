@@ -1,9 +1,12 @@
 // optimizer_doctor, optimizer_plan, the HTML report, and the size and CI prompts and resources of the MCP server.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { encodePng } from "../src/png.mjs";
 import { call, demo, snapshot } from "./helpers.mjs";
 import { mini, fakeRun, cli, put, png } from "./agent-fixtures.mjs";
@@ -276,6 +279,36 @@ test("report html: self-contained, every project string escaped, screenshots emb
   }
 });
 
+test("report html: a latest run without frame data leaves a note, and a screenshot that is a link or no PNG is not embedded", async () => {
+  const t = mini();
+  const outside = mkdtempSync(join(tmpdir(), "go-secret-"));
+  try {
+    const secret = join(outside, "secret.txt");
+    writeFileSync(secret, "SECRET_TOKEN=abc123\n");
+    const stations = [
+      { index: 0, shot: "shot_0.png", frame_ms: { p50: 10 }, draw_calls: 5 },
+      { index: 1, shot: "shot_1.png", frame_ms: { p50: 10 }, draw_calls: 5 },
+      { index: 2, shot: "shot_2.png", frame_ms: { p50: 10 }, draw_calls: 5 },
+    ];
+    fakeRun(t.dir, "baseline", { p50: 10, stations });
+    const shots = join(t.dir, ".gameoptimizer", "bench", "baseline");
+    put(shots, { "shot_1.png": Buffer.from("SECRET_TOKEN=abc123 not a png"), "shot_2.png": png(8) });
+    let linked = true;
+    try { symlinkSync(secret, join(shots, "shot_0.png")); } catch { linked = false; }
+    fakeRun(t.dir, "after", { p50: 0, p99: 0, extra: { frames: 0 } });
+    const run = await cli(["report", t.dir, "--no-audit", "--format", "html"]);
+    assert.equal(run.code, 0, run.err);
+    assert.match(run.out, /Not compared: /);
+    const embedded = [...run.out.matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]+)/g)].map((m) => Buffer.from(m[1], "base64").toString("latin1"));
+    assert.equal(embedded.length, 1, "only the real PNG");
+    assert.ok(!embedded.some((x) => x.includes("SECRET_TOKEN")));
+    if (linked) assert.ok(!run.out.includes("shot_0.png"), "a link is left out");
+  } finally {
+    t.cleanup();
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
 test("report html: the cost map of a world is an inline SVG heat map; without runs the page still stands", () => {
   const d = demo({ trees: 60, rocks: 30, houses: 6, lamps: 4, fences: 12, extent: 300, textureSize: 64 });
   try {
@@ -290,6 +323,24 @@ test("report html: the cost map of a world is an inline SVG heat map; without ru
     assert.ok(!bare.includes("<h2>Audit</h2>") && bare.includes("<h2>Benchmarks</h2>"));
   } finally {
     d.cleanup();
+  }
+});
+
+test("doctor: a fix command quotes the project path so a shell runs no $(...) or backticks from it", { skip: process.platform === "win32" }, async () => {
+  const parent = mkdtempSync(join(tmpdir(), "go-doctor-"));
+  try {
+    const dir = join(parent, "inj$(touch PWNED)`touch PWNED2`'q");
+    const m = mini();
+    put(dir, { "project.godot": readFileSync(join(m.dir, "project.godot")) });
+    m.cleanup();
+    const r = await doctor({ project: dir, ...NO_GODOT }, { env: {}, platform: "linux" });
+    const fix = byId(r).gitignore.fix;
+    assert.match(fix, /^echo /);
+    execFileSync("sh", ["-c", fix], { cwd: parent });
+    assert.ok(!existsSync(join(parent, "PWNED")) && !existsSync(join(parent, "PWNED2")), "nothing ran from the path");
+    assert.equal(readFileSync(join(dir, ".gitignore"), "utf8"), ".gameoptimizer/\n", "the fix wrote where it said");
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
   }
 });
 

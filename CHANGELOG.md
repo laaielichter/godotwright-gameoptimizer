@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.2
+
+Fixes from an independent audit of 0.4.0.
+
+- The per-frame script rules no longer hang on a very long line. A script with one long declaration or `for` line
+  could block `audit`, `check`, `plan`, `report` and the whole MCP server for minutes; now it takes well under a
+  second.
+- `size` finds files with the same content even when their names have different lengths. Before, the size of the
+  `.import` file was part of the comparison, so most renamed copies were missed.
+- `plan` gives the `animation` fix a real expected effect and a risk note, and its measure step re-imports.
+- `report --format html` no longer fails when the latest run has no frame data. It shows a "Not compared" note, like
+  the Markdown report.
+- `report --format html` embeds only real PNG files from the bench folder. A screenshot that is a link, or a file
+  that is not a PNG, is left out, so a link cannot pull a file from elsewhere into the page.
+- `check` prints file names, run labels and reasons on one line each. A file name with a line break can no longer
+  start a GitHub workflow command (such as a fake `::error`) in the CI log.
+- `doctor` puts paths in single quotes in the fix commands it prints, so pasting a fix never runs `$(...)` or
+  backticks from a folder name.
+- `check` with `regression_percent_max` judges the run you name with `run`, also when you give its `.json` file.
+- `check` checks the `junit` and `summary` files before it writes anything, so a refused output really leaves
+  nothing written (no SARIF file, no new baseline).
+- `size --pack` counts converted scenes and resources (`.godot/exported/...`) in the folder of their source.
+- `size` with an offset past the end says so, instead of printing an impossible range.
+- The `ci-setup` and `ci-budget` prompts name the project relative to the repository root in the CI command, not
+  the local absolute path.
+- Docs: SECURITY.md lists the files `check` and `report --write` really write; the 0.4.0 notes count 29 new rules,
+  not 24; `npm version` now also updates the version on the website.
+
 ## 0.5.1
 
 Release pipeline only: this version is published to npm by the release workflow with trusted publishing. No code changes.
@@ -21,7 +49,7 @@ Release pipeline only: this version is published to npm by the release workflow 
 
 ## 0.4.0
 
-Build size without Godot, 24 new audit rules, CI outputs, a run trend, an HTML report, and a hardening pass over
+Build size without Godot, 29 new audit rules, CI outputs, a run trend, an HTML report, and a hardening pass over
 the fixes, the parsers and the MCP server.
 
 ### New tools

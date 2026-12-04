@@ -8,7 +8,7 @@ import { join, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
-import { setVersion, VERSIONED } from "../scripts/sync-version.mjs";
+import { setVersion, VERSIONED, PAGES } from "../scripts/sync-version.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file) => readFileSync(join(root, file), "utf8").replace(/\r\n/g, "\n");
@@ -81,13 +81,14 @@ test("server.json, the Claude Code plugin and the Gemini CLI extension carry pac
   assert.equal(json(`${PLUGIN}/.claude-plugin/plugin.json`).version, pkg.version);
   assert.equal(json("gemini-extension.json").version, pkg.version);
   assert.match(pkg.scripts.version, /^node scripts\/sync-version\.mjs && git add /);
-  for (const file of VERSIONED) assert.ok(pkg.scripts.version.includes(file), `npm version does not stage ${file}`);
+  for (const file of [...VERSIONED, ...PAGES]) assert.ok(pkg.scripts.version.includes(file), `npm version does not stage ${file}`);
+  for (const file of PAGES) assert.ok(readFileSync(join(root, file), "utf8").includes(`"softwareVersion": "${pkg.version}"`), file);
 });
 
 test("sync-version writes a new version into every file, keeps the rest byte for byte, and a second run changes nothing", () => {
   const dir = mkdtempSync(join(tmpdir(), "go-sync-"));
   try {
-    for (const file of ["package.json", ...VERSIONED]) {
+    for (const file of ["package.json", ...VERSIONED, ...PAGES]) {
       mkdirSync(join(dir, dirname(file)), { recursive: true });
       copyFileSync(join(root, file), join(dir, file));
     }
@@ -103,6 +104,7 @@ test("sync-version writes a new version into every file, keeps the rest byte for
       // Put the old version back: the file must be what it was, byte for byte.
       assert.equal(setVersion(after, pkg.version, file), readFileSync(join(root, file), "utf8"), file);
     }
+    for (const file of PAGES) assert.match(readFileSync(join(dir, file), "utf8"), /"softwareVersion": "9\.8\.7-rc\.1"/, file);
     const before = VERSIONED.map((f) => readFileSync(join(dir, f), "utf8"));
     const second = run();
     assert.equal(second.status, 0, second.stderr);

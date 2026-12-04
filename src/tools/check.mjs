@@ -12,7 +12,7 @@ import { loadConfig, checkBudgets, budgetSchema, gitRoot, BUDGETS, TARGETS, BASE
 import { toSarif, findingKey } from "../sarif.mjs";
 import { VERSION } from "../version.mjs";
 import { SIZE_BUDGETS, EXTRA_BUDGETS, sizeBudget, sizeOffenders, extraRows } from "../budgets-extra.mjs";
-import { ciOutputs } from "../ci.mjs";
+import { ciOutputs, ciTargets } from "../ci.mjs";
 import { intInput } from "../inputs.mjs";
 import { benchRuns } from "./history.mjs";
 
@@ -222,9 +222,10 @@ export function check(a = {}) {
   for (const k of Object.keys(budgets)) if (budgets[k] === null) delete budgets[k];
   const chosen = chosenBaseline(project, a.baseline_file);
   const sarif = a.sarif ? sarifBase(project, a.sarif_root) : null;
-  // Both outputs are checked before the audit runs and before either is written.
+  // Every output (SARIF, baseline, JUnit, summary) is checked before the audit runs and before any is written.
   if (sarif) safeOutput(resolve(a.sarif), "sarif", "SARIF report", isSarif);
   if (a.save_baseline) safeOutput(chosen ?? join(project.root, BASELINE_FILE), "baseline_file", "findings baseline", isBaseline);
+  const targets = ciTargets({ junit: a.junit, summary: a.summary });
   const baseline = a.new_only ? readBaseline(baselineToRead(project, chosen)) : null;
 
   const r = audit(project, { target: a.target });
@@ -286,11 +287,14 @@ export function check(a = {}) {
   if (a.save_baseline) out.baseline_file = writeBaseline(chosen ?? join(project.root, BASELINE_FILE), r.findings);
   if (!rows.length) out.note = 'No budgets set: add "budgets" to gameoptimizer.json or pass budgets.';
   // CI outputs: JUnit XML, GitHub annotations and a Markdown summary, of the findings that count (the new ones with new_only).
-  if (a.junit !== undefined || a.annotations || a.summary !== undefined) Object.assign(out, ciOutputs(out, fresh ?? r.findings, { junit: a.junit, annotate: !!a.annotations, summary: a.summary, prefix: a.annotations ? sarifBase(project, a.sarif_root).prefix : "" }));
+  if (a.junit !== undefined || a.annotations || a.summary !== undefined) Object.assign(out, ciOutputs(out, fresh ?? r.findings, { targets, annotate: !!a.annotations, prefix: a.annotations ? sarifBase(project, a.sarif_root).prefix : "" }));
   return out;
 }
 
-const fmt = (v) => (v === null || v === undefined ? "-" : typeof v === "number" ? v.toLocaleString("en-US") : String(v));
+// One line of text: a file or run name with a line break would start a line of its own in the log, and GitHub reads
+// a line that starts with :: as a workflow command (a forged ::error, ::stop-commands, ::add-mask).
+const one = (v) => String(v ?? "").replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " ");
+const fmt = (v) => (v === null || v === undefined ? "-" : typeof v === "number" ? v.toLocaleString("en-US") : one(v));
 const sev = { high: "HIGH  ", medium: "MEDIUM", low: "LOW   ", info: "INFO  " };
 
 /** A pass/fail table for the terminal and CI logs. */
@@ -298,9 +302,9 @@ export function checkText(r) {
   const failed = r.budgets.filter((b) => b.passed === false).length;
   const skipped = r.budgets.filter((b) => b.skipped).length;
   const summary = r.budgets.length ? `${failed} of ${r.budgets.length} budgets failed${skipped ? `, ${skipped} skipped` : ""}` : "no budgets";
-  const L = [`check ${r.passed ? "PASSED" : "FAILED"}: ${summary}   (target ${r.target}, score ${r.score}/100${r.run ? `, run ${r.run}` : ""})`];
+  const L = [`check ${r.passed ? "PASSED" : "FAILED"}: ${summary}   (target ${r.target}, score ${r.score}/100${r.run ? `, run ${one(r.run)}` : ""})`];
   if (r.budgets.length) {
-    const rows = r.budgets.map((b) => [b.budget, fmt(b.value), `${b.budget.endsWith("_min") ? ">=" : "<="} ${fmt(b.limit)}`, b.skipped ? `skipped: ${b.reason}` : b.passed ? "pass" : b.reason ? `FAIL: ${b.reason}` : "FAIL"]);
+    const rows = r.budgets.map((b) => [one(b.budget), fmt(b.value), `${b.budget.endsWith("_min") ? ">=" : "<="} ${fmt(b.limit)}`, b.skipped ? `skipped: ${one(b.reason)}` : b.passed ? "pass" : b.reason ? `FAIL: ${one(b.reason)}` : "FAIL"]);
     const w = [0, 1, 2].map((i) => Math.max(["budget", "value", "limit"][i].length, ...rows.map((x) => x[i].length)));
     L.push("", `  ${"budget".padEnd(w[0])}  ${"value".padStart(w[1])}  ${"limit".padEnd(w[2])}  result`);
     for (const x of rows) L.push(`  ${x[0].padEnd(w[0])}  ${x[1].padStart(w[1])}  ${x[2].padEnd(w[2])}  ${x[3]}`);
@@ -309,12 +313,12 @@ export function checkText(r) {
   L.push("", `findings: ${c.high} high, ${c.medium} medium, ${c.low} low, ${c.info} info${r.ignored ? ` (${r.ignored} ignored by gameoptimizer.json)` : ""}`);
   if (r.new_findings) {
     L.push(`new since the baseline: ${r.new_findings.length}`);
-    for (const f of r.new_findings) L.push(`  ${sev[f.severity] ?? f.severity} ${f.title}   [${f.id}]${f.scene ? ` ${f.scene}` : ""}`);
+    for (const f of r.new_findings) L.push(`  ${sev[f.severity] ?? one(f.severity)} ${one(f.title)}   [${one(f.id)}]${f.scene ? ` ${one(f.scene)}` : ""}`);
   }
-  if (r.sarif_file) L.push(`sarif: ${r.sarif_file}${r.sarif_root ? ` (paths from ${r.sarif_root})` : ""}`);
-  if (r.baseline_file) L.push(`baseline: ${r.baseline_file}`);
-  if (r.junit_file) L.push(`junit: ${r.junit_file}`);
-  if (r.summary_file) L.push(`summary: ${r.summary_file}`);
+  if (r.sarif_file) L.push(`sarif: ${one(r.sarif_file)}${r.sarif_root ? ` (paths from ${one(r.sarif_root)})` : ""}`);
+  if (r.baseline_file) L.push(`baseline: ${one(r.baseline_file)}`);
+  if (r.junit_file) L.push(`junit: ${one(r.junit_file)}`);
+  if (r.summary_file) L.push(`summary: ${one(r.summary_file)}`);
   // GitHub reads workflow commands from the log, each at the start of a line.
   if (r.annotations?.lines.length) L.push("", ...r.annotations.lines);
   if (r.note) L.push("", r.note);

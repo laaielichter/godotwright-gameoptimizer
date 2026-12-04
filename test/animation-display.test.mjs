@@ -43,6 +43,21 @@ test("animation: a model imported with the optimizer off is reported with its tr
   });
 });
 
+test("animation: the plan gives the fix a real effect and risk note, and its measure step re-imports", () => {
+  const off = model(OFF);
+  withProjects([off], () => {
+    const r = call("optimizer_plan", { project: off.dir, format: "markdown" });
+    const i = r.tasks.findIndex((t) => t.kind === "fix" && t.call.args.fix === "animation");
+    assert.ok(i >= 0, "animation fix step expected");
+    const fix = r.tasks[i];
+    assert.doesNotMatch(fix.expected, /undefined/);
+    assert.ok(fix.risk_note, "risk note expected");
+    assert.equal(r.tasks[i + 1].calls[0].tool, "optimizer_bench");
+    assert.equal(r.tasks[i + 1].calls[0].args.reimport, true);
+    assert.doesNotMatch(r.markdown, /undefined/);
+  });
+});
+
 test("animation: very large uncompressed animation sets are a note without a fix, and an .fbx is reported without counts", () => {
   const large = model("{}", 400, 600);
   const compressed = model(`{\n"nodes": {\n"PATH:AnimationPlayer": {\n"compression/enabled": true\n}\n}\n}`, 400, 600);

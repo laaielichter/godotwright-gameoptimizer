@@ -1,5 +1,5 @@
 // Copies the version from package.json into every file that names it: the MCP Registry entry (server.json, both
-// version fields), the Claude Code plugin and the Gemini CLI extension. `npm version <x>` runs this for you.
+// version fields), the Claude Code plugin, the Gemini CLI extension and the website's softwareVersion. `npm version <x>` runs this for you.
 //
 //   node scripts/sync-version.mjs [root]
 //
@@ -9,6 +9,8 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const VERSIONED = ["server.json", "plugins/gameoptimizer/.claude-plugin/plugin.json", "gemini-extension.json"];
+/** Pages that carry the version as a softwareVersion value. */
+export const PAGES = ["docs/index.html"];
 
 /** The text with every "version" value set to `version`. Throws when the file then does not carry it where expected. */
 export function setVersion(text, version, file = "file") {
@@ -27,6 +29,16 @@ export function syncVersion(root) {
     const path = join(root, file);
     const before = readFileSync(path, "utf8");
     const after = setVersion(before, version, file);
+    if (after !== before) {
+      writeFileSync(path, after);
+      changed.push(file);
+    }
+  }
+  // The website's JSON-LD names the version too.
+  for (const file of PAGES) {
+    const path = join(root, file);
+    const before = readFileSync(path, "utf8");
+    const after = before.replace(/("softwareVersion"\s*:\s*)"[^"]*"/, (_, key) => `${key}${JSON.stringify(version)}`);
     if (after !== before) {
       writeFileSync(path, after);
       changed.push(file);

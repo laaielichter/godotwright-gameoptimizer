@@ -157,6 +157,21 @@ test("a 200 KB line of spaces, quotes, brackets or % in per-frame code is read i
   }
 });
 
+test("the per-frame rules read a 200 KB declaration or for line in well under a second", () => {
+  const s = " ".repeat(200_000);
+  const p = project({
+    "a.gd": `extends Node\n\nvar x: a${s}!\nvar y${s}!\nvar z = 1\n\nfunc _process(delta):\n\tfor i in a${s}b\n\t\tpass\n\tfor j: int in a${s}b:\n\t\tz += 1\n`,
+  });
+  try {
+    const started = process.hrtime.bigint();
+    audit(p.dir);
+    const ms = Number(process.hrtime.bigint() - started) / 1e6;
+    assert.ok(ms < 1000, `took ${Math.round(ms)} ms`);
+  } finally {
+    p.cleanup();
+  }
+});
+
 test("the %Name lookup and loop bounds still read what they read before", () => {
   const p = project({
     "a.gd": gd(

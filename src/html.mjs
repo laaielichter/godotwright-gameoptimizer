@@ -3,8 +3,9 @@
 // table that sorts with a few lines of inline JavaScript, and the latest screenshots as data URIs up to a size cap
 // (larger ones are linked relatively). Every string that comes from the project (file, node and run names, titles)
 // is escaped: a project is untrusted input to a page someone opens in a browser.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
+import { join, sep } from "node:path";
+import { OptimizerError } from "./project.mjs";
 import { audit } from "./audit.mjs";
 import { World } from "./world.mjs";
 import { buildCostMap } from "./costmap.mjs";
@@ -95,17 +96,39 @@ export function sparklineSvg(points, { width = 360, height = 70, label = "" } = 
   return `<svg class="spark" role="img" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg"><title>${esc(label)}</title><polyline points="${line}"/>${dots}<text x="8" y="${height - 4}">${esc(label)}: ${esc(points[0].value)} to ${esc(points[points.length - 1].value)} (min ${esc(min)}, max ${esc(max)})</text></svg>`;
 }
 
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 /** The screenshots of a run: embedded while they fit the caps, linked (relative to .gameoptimizer/) otherwise. */
 function shotsSection(project, run, budget) {
   const stations = (run?.report?.stations ?? []).filter((s) => typeof s.shot === "string" && /^[\w.-]+\.png$/.test(s.shot));
   if (!stations.length) return "";
-  const dir = join(project.root, ".gameoptimizer", "bench", run.label);
+  const bench = join(project.root, ".gameoptimizer", "bench");
+  const dir = join(bench, run.label);
+  let benchReal;
+  try { benchReal = realpathSync(bench); } catch { return ""; }
   const figs = [];
   for (const s of stations) {
     const file = join(dir, s.shot);
-    // One read, no check first: the file is judged by the bytes that were read.
-    let data;
-    try { data = readFileSync(file); } catch { continue; }
+    // Only a regular PNG file inside the bench folder is embedded: never a link, and never a file outside it (a page
+    // made to be shared must not carry a key or a .env file that a link points at).
+    // The file is opened first (never through a link where the system can refuse one), then what was opened is
+    // judged: a regular file, the same file the name points at now, and inside the bench folder.
+    let data = null;
+    let fd;
+    try {
+      fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    } catch { continue; }
+    try {
+      const st = fstatSync(fd);
+      const named = lstatSync(file);
+      if (st.isFile() && !named.isSymbolicLink() && named.ino === st.ino && named.dev === st.dev && realpathSync(file).startsWith(benchReal + sep)) data = readFileSync(fd);
+    } catch {
+      data = null;
+    } finally {
+      closeSync(fd);
+    }
+    if (!data) continue;
+    if (data.length < 8 || !data.subarray(0, 8).equals(PNG_MAGIC)) continue;
     const href = relHref(["bench", run.label, s.shot]);
     const bytes = data.length;
     let src = href;
@@ -178,8 +201,17 @@ export function buildHtmlReport(project, { top = 10, withAudit = true, baseline 
     }
   }
   const latest = [...h.runs].reverse().find((r) => !r.error && !r.baseline);
+  let c = null;
   if (h.baseline && latest) {
-    const c = compare(project, baseline, latest.label);
+    try {
+      c = compare(project, baseline, latest.label);
+    } catch (e) {
+      // A run that cannot be judged (no frame data) leaves a note; the rest of the page stands.
+      if (!(e instanceof OptimizerError)) throw e;
+      B.push("<h2>Latest run against the baseline</h2>", `<blockquote>Not compared: ${esc(e.message)}</blockquote>`);
+    }
+  }
+  if (c) {
     B.push("<h2>Latest run against the baseline</h2>", `<p><code>${esc(c.run)}</code> against <code>${esc(c.baseline)}</code>: <b>${esc(c.verdict)}</b> (performance ${esc(c.performance)}, picture ${esc(c.visual)}).</p>`);
     B.push(`<div class="wrap"><table><thead><tr><th data-sort>metric</th><th class="num">before</th><th class="num">after</th><th class="num" data-sort>change</th><th data-sort>verdict</th></tr></thead><tbody>${c.metrics.map((m) => `<tr><td>${esc(m.metric)}</td>${num(m.before)}${num(m.after)}<td class="num" data-v="${m.change_percent ?? 0}">${esc(signed(m.change_percent))}</td><td class="${m.verdict === "better" ? "better" : m.verdict === "worse" ? "worse" : ""}">${esc(m.verdict)}</td></tr>`).join("")}</tbody></table></div>`);
     for (const w of c.warnings) B.push(`<blockquote>${esc(w)}</blockquote>`);

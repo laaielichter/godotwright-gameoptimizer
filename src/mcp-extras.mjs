@@ -1,6 +1,8 @@
 // MCP resources, prompts and completions: the guides an agent can read before it starts, the explain topics as
 // documents, and the optimization loops as prompts that spell out each tool call. mcp.mjs serves them.
 import { readFileSync } from "node:fs";
+import { isAbsolute, relative, resolve } from "node:path";
+import { gitRoot } from "./config.mjs";
 import { EXPLAIN, resolveExplain } from "./explain.mjs";
 import { TARGETS } from "./audit.mjs";
 import { toolByName, defaultProject } from "./tools.mjs";
@@ -109,6 +111,14 @@ function call(tool, args) {
 
 // A path as one shell word, for the command line in the CI prompt.
 const shellWord = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+/** The project as a CI job names it: relative to the repository root it is checked out from ("." at the root). A
+ * local absolute path does not exist on a runner. Without a repository the path is kept. */
+function ciPath(p) {
+  if (typeof p !== "string" || !isAbsolute(p)) return p;
+  const root = gitRoot(p);
+  if (!root) return p;
+  return relative(root, resolve(p)).split("\\").join("/") || ".";
+}
 
 const projectArg = { name: "project", title: "Project", description: "Folder of the Godot project (the one with project.godot), or a path inside it.", required: true };
 // The budgets of the ci-budget example (exported so the test holds them against optimizer_check's schema).
@@ -206,7 +216,7 @@ function ciText({ project: p }) {
 2. Write the budgets into gameoptimizer.json at the project root, for example \`${JSON.stringify({ budgets: CI_EXAMPLE })}\`.${lists}
 3. ${call("optimizer_check", { project: p, save_baseline: true })}: records today's findings in gameoptimizer.baseline.json at the project root. Commit it next to gameoptimizer.json: with "new_only" the findings budgets then count only findings that are not in it.
 4. ${call("optimizer_check", { project: p, new_only: true })}: pass or fail per budget, with value and limit. Fix or loosen what fails before CI enforces it.
-5. In CI: \`npx -y github:laaielichter/godotwright-gameoptimizer check ${shellWord(p)} --new-only --sarif gameoptimizer.sarif\` exits 1 when a budget fails (the same as ${call("optimizer_check", { project: p, new_only: true, sarif: "gameoptimizer.sarif" })}). Upload the SARIF file with github/codeql-action/upload-sarif, so the findings show as code scanning alerts on the pull request.
+5. In CI: \`npx -y github:laaielichter/godotwright-gameoptimizer check ${shellWord(ciPath(p))} --new-only --sarif gameoptimizer.sarif\` exits 1 when a budget fails (the same as ${call("optimizer_check", { project: p, new_only: true, sarif: "gameoptimizer.sarif" })}). Upload the SARIF file with github/codeql-action/upload-sarif, so the findings show as code scanning alerts on the pull request.
 `;
 }
 
@@ -225,7 +235,7 @@ Report the size before and after by type, what was removed or compressed, and wh
 }
 
 function ciSetupText({ project: p }) {
-  const cli = `npx -y github:laaielichter/godotwright-gameoptimizer check ${shellWord(p)}`;
+  const cli = `npx -y github:laaielichter/godotwright-gameoptimizer check ${shellWord(ciPath(p))}`;
   return `Set up a CI job for the Godot 4 project at ${p} that fails a pull request which makes the game slower or larger, and shows why on the pull request itself.
 
 1. ${call("optimizer_doctor", { project: p })}: the environment first (Node, Godot, the import cache, export presets, .gitignore). Fix what fails; warnings about Godot or a display only matter for measured budgets.
