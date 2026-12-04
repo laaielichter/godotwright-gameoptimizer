@@ -15,16 +15,16 @@ const inputSchema = {
   properties: {
     project: { type: "string", description: "Folder of the Godot project (the one with project.godot), or any path inside it. Default: the current folder." },
     action: { type: "string", enum: ACTIONS, description: "run (default): try fixes one at a time on a copy and keep the proven wins. judge: compare two groups of runs (before, after) for any change, such as code you edited. measure: measure the project as it is into a named set (needs Godot). status: the experiments of the project and what they decided." },
-    name: { type: "string", description: 'Name of the experiment (default "experiment"): its folder is .gameoptimizer/experiments/<name>/. Letters, digits, "_", "-", ".".' },
+    name: { type: "string", description: 'Name of the experiment (default "experiment"): its folder is .gameoptimizer/experiments/<name>/. Letters, digits, "_", "-", ".", not a Windows device name (con, nul, ...).' },
     fixes: { ...names, description: "run: the fixes to try, in this order. Default: the steps of the audit's plan that are neither optional nor structural (instancing, partition and origin are tried only when named here)." },
     samples: { type: "string", description: "run: replay this folder of recorded sample sets instead of measuring (no Godot needed): one folder per measured state (baseline, 01-settings, ...), each with the benchmark reports of its runs and a set.json naming the fixes applied. A live run writes one under .gameoptimizer/experiments/<name>/samples." },
     runs: { type: "integer", minimum: 2, maximum: 50, description: "run, measure: benchmark runs per measured state, a whole number from 2 to 50 (default 5; at 95% confidence fewer than 4 can never be significant)." },
     before: { ...names, description: 'judge: the runs before the change: each entry a folder of benchmark reports, a report file, a set of this experiment, or the label of an optimizer_bench run (default: the set "before").' },
     after: { ...names, description: 'judge: the runs after the change, named like before (default: the set "after").' },
-    set: { type: "string", description: 'measure: name of the sample set to write, e.g. "before" or "after".' },
+    set: { type: "string", description: 'measure: name of the sample set to write, e.g. "before" or "after" (not "baseline" or "01-<fix>": those are the sets of a run).' },
     confidence: { type: "number", minimum: 0.5, maximum: 0.999, description: "How sure a difference must be before it counts, from 0.5 to 0.999 (default 0.95)." },
     min_effect: { type: "number", minimum: 0, maximum: 100, description: "A significant difference of at most this many percent is too small to act on, from 0 to 100 (default 2)." },
-    max_regression: { type: "number", minimum: 0, maximum: 100, description: "Strict mode: keep a change only when every varying metric rules out a regression above this many percent (its confidence interval ends below it). Default: off, a change is undone only when a metric is significantly worse." },
+    max_regression: { type: "number", minimum: 0, maximum: 100, description: "Strict mode: keep a change only when every metric rules out a regression above this many percent (its confidence interval ends below it, or its exact change is at most this). Default: off, a change is undone only when a metric is significantly worse." },
     objective: { type: "array", items: { type: "string", enum: METRIC_KEYS }, description: `Only an improvement of one of these metrics is a win (default: any): ${METRIC_KEYS.join(", ")}. Every metric still guards against regressions.` },
     visual_limit: { type: "number", minimum: 0, maximum: 100, description: "A picture counts as changed when more than this percent of its pixels differ, from 0 to 100 (default 2)." },
     candidate: { type: "string", description: "run: folder for the copy of the project (default: .gameoptimizer/experiments/<name>/candidate). A folder outside the project, new, empty or made by an earlier experiment; it is replaced." },
@@ -44,7 +44,13 @@ const inputSchema = {
 };
 
 // What belongs to which action: an input of another action is a mistake worth naming, not something to ignore.
-const ONLY = { fixes: ["run"], samples: ["run"], candidate: ["run"], target: ["run"], before: ["judge"], after: ["judge"], set: ["measure"], reimport: ["measure"], runs: ["run", "measure"] };
+const MEASURED = ["run", "measure"];
+const JUDGED = ["run", "judge"];
+const ONLY = {
+  fixes: ["run"], samples: ["run"], candidate: ["run"], target: ["run"], before: ["judge"], after: ["judge"], set: ["measure"], reimport: ["measure"], runs: MEASURED, format: ["run", "status"],
+  scene: MEASURED, frames: MEASURED, warmup: MEASURED, bench_mode: MEASURED, renderer: MEASURED, resolution: MEASURED, headless: MEASURED, godot: MEASURED,
+  confidence: JUDGED, min_effect: JUDGED, max_regression: JUDGED, objective: JUDGED, visual_limit: JUDGED,
+};
 
 function checked(a) {
   refuseUnknown(inputSchema, a, "optimizer_experiment");
@@ -68,7 +74,8 @@ async function handler(a = {}) {
   if (action === "judge") return { action, ...judgeGroups(a) };
   if (action === "measure") return { action, ...(await measureAction(a)) };
   if (action === "status") {
-    const r = experimentStatus(a);
+    // experimentStatus returns only the keys a run writes; action and markdown are this call's own, always.
+    const { action: _a, markdown: _m, ...r } = experimentStatus(a);
     return { action, ...r, ...(a.format === "markdown" && r.steps ? { markdown: experimentMarkdown(r) } : {}) };
   }
   // The fixes run through optimizer_fix itself (the journal, the refusals, the scene it picks): one path to write.

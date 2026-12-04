@@ -64,7 +64,10 @@ Kept ranges. Apply them to the project with the calls in patch.apply (in that or
 The numbers of this example are recorded runs written for the documentation, not a measurement of a real game.
 
 `experiment.json` and `report.md` (the same evidence as Markdown, without local paths, for a pull request) are
-written next to the copy.
+written to `.gameoptimizer/experiments/<name>/` in the project, also when `--candidate` puts the copy elsewhere.
+Inputs are checked before anything is written: a typo in `fixes` or a recording without a baseline leaves the copy
+and the result of the last run as they were. The experiment's folder must really be inside the project: when a
+symbolic link under `.gameoptimizer` leads elsewhere, the experiment refuses and deletes or writes nothing.
 
 ## How a change is judged
 
@@ -83,9 +86,12 @@ each metric the runs before are compared with the runs after:
 No random numbers are used: the same runs always give the same verdict.
 
 A metric is **better** or **worse** when p is at most 1 - `confidence` (default 0.95), the interval excludes 0,
-and the change is larger than `min_effect` percent (default 2). A metric that is the same in every run of both
-groups (a node count, the draw calls of a fixed view, the build size) needs no test: it is `exact`, and judged on
-its values. Everything else is **unclear**: not shown to differ, which is not the same as shown to be equal.
+and the change is larger than `min_effect` percent (default 2). A count that follows from the content and is the
+same in every run of each group (a node count, the draw calls of a fixed view, memory, the build size) needs no
+test: it is `exact`, and judged on its values. Frame times and hitches vary by chance, so they always go through
+the test, even when a few runs happen to agree (two runs with 0 hitches against two with 1 prove nothing); only
+when every run of both groups has the same value are they `exact` and the same. Everything else is **unclear**:
+not shown to differ, which is not the same as shown to be equal.
 
 The metrics: frame time p50, p95 and p99, hitches, draw calls, primitives, video, texture and static memory, node
 count, and in `run` the build size of the copy. Lower is better for all of them.
@@ -95,7 +101,7 @@ count, and in `run` the build size of the copy. Lower is better for all of them.
 | improvement | keep | a metric is better, none is worse, the picture is not changed |
 | regression | revert | a metric is worse, even when others are better |
 | picture changed | revert | the screenshots of the first runs differ by more than `visual_limit` percent |
-| regression not ruled out | revert | only with `max_regression`: an interval reaches above it |
+| regression not ruled out | revert | only with `max_regression`: an interval reaches above it, or an exact change is above it |
 | no significant change | revert | nothing is better; the reason names what the runs could have shown |
 | not comparable | revert | fewer than 2 runs in a set, or the runs differ in GPU, renderer, resolution, mode or scene |
 | not measured | revert | `run` with `samples`: the recording has no set for this state |
@@ -104,14 +110,17 @@ Things to know:
 
 - **Runs.** With 3 runs per state no varying metric can be significant at 95% (the smallest possible p is 0.1);
   4 is the minimum, 5 the default, and a small expected effect needs more. The result says so when the runs are
-  too few.
+  too few. With groups of different sizes what counts is both: 3 runs against 10 can be significant (p 0.007),
+  2 against 4 cannot.
 - **`objective`** narrows what counts as a win (`--objective frame_p99,hitches`). Every metric still guards
   against a regression. The build size is the exception: it trades against speed by design (a visibility range is
   a line in a scene file), so it is always shown and can be a win, but it only guards when you name `size` as an
   objective.
 - **`max_regression`** is the strict mode. Without it a change is undone only when a metric is significantly
-  worse. With it, every varying metric must also rule out a regression above that many percent, which takes more
-  runs.
+  worse. With it, every metric must also rule out a regression above that many percent, which takes more runs: a
+  varying metric by the upper end of its interval, an exact one by its change (an exact +1.5% fails a limit of
+  1%). From a median of 0 (no hitches) any rise is unbounded in percent, so there the interval itself must end at
+  0.
 - **The picture** is compared when both sets have screenshots (stations mode with a display), as
   `optimizer_compare` does. Otherwise it says `not compared`: look before you keep a fix that changes what is
   drawn.
@@ -138,7 +147,13 @@ the same runs again with another `confidence`, `min_effect` or `objective`.
 A replay only uses a set that was measured on the state it is asked for. When your settings decide an earlier step
 differently than the recording did, the later sets no longer fit: those steps are `not measured` and undone, never
 judged on runs of another state. Sets collected by hand (no `set.json`) are found by folder name (`baseline`,
-`ranges` or `02-ranges`) and reported as unverified.
+`ranges` or `02-ranges`) and reported as unverified. Sets of `action measure` say `"origin": "measure"` in their
+`set.json` and record no stack: they measured your code as it was, so a replay never takes one as a state of the
+loop, even when they sit in the same folder.
+
+A live `run` replaces the sets it writes itself (`baseline`, `01-settings`, ...) and leaves every other set in the
+folder alone, so the `before` and `after` of `action measure` survive a run under the same name. For that reason
+`measure` refuses those names.
 
 ## judge: your own change, or a pull request
 
@@ -149,10 +164,13 @@ gameoptimizer experiment ./game --action measure --set after
 gameoptimizer experiment ./game --action judge
 ```
 
-`before` and `after` each take a list: folders of reports, report files, sets of the experiment, or labels of
-`optimizer_bench` runs (`--before base-1,base-2,base-3,base-4 --after new-1,new-2,new-3,new-4`). `measure` keeps
-its runs out of the project's benchmark history, so `history`, the trend and `regression_percent_max` are not
-filled with samples.
+`before` and `after` each take a list: sets of the experiment, folders of reports, report files, or labels of
+`optimizer_bench` runs (`--before base-1,base-2,base-3,base-4 --after new-1,new-2,new-3,new-4`), looked up in that
+order, so a stray `after/` folder in the current folder never replaces the set `after`. Pass `--name` to `measure`
+and `judge` alike when the experiment has another name than `experiment`; the `next` of `measure` gives the exact
+judge call. A report without frame data is listed as unreadable and not counted, so a broken run gives `not
+comparable`, never a pass. `measure` keeps its runs out of the project's benchmark history, so `history`, the trend
+and `regression_percent_max` are not filled with samples.
 
 In CI, `judge` exits 1 on `regression`, `regression not ruled out`, `picture changed` and `not comparable`, and 0
 otherwise:

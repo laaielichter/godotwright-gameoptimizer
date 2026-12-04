@@ -181,10 +181,12 @@ const rel = (v, base) => (typeof v === "number" && base > 0 ? (v / base) * 100 :
  *   better / worse  the difference is significant at the confidence and larger than `minEffect` percent;
  *   same            both groups hold one and the same value (a count that does not vary needs no test);
  *   unclear         anything else: not shown to differ, which is not the same as shown to be equal.
- * A metric that does not vary at all inside either group (a node count, the size of the build) is judged on its
- * values alone: `exact: true`.
+ * A deterministic metric that does not vary at all inside either group (a node count, the size of the build) is
+ * judged on its values alone: `exact: true`. A metric that varies by chance (`deterministic: false`: frame times,
+ * hitches) always goes through the test, also when a few runs happen to agree inside each group; only when every
+ * run of both groups holds one and the same value is it `exact` and `same`.
  */
-export function judgeMetric(before, after, { confidence = 0.95, minEffect = 2 } = {}) {
+export function judgeMetric(before, after, { confidence = 0.95, minEffect = 2, deterministic = true } = {}) {
   const a = before.filter((v) => typeof v === "number" && Number.isFinite(v));
   const b = after.filter((v) => typeof v === "number" && Number.isFinite(v));
   if (!a.length || !b.length) return null;
@@ -196,7 +198,7 @@ export function judgeMetric(before, after, { confidence = 0.95, minEffect = 2 } 
   const out = { runs: [a.length, b.length], before: round(ma, 3), after: round(mb, 3), change_percent: round(change, 1) };
   // Large enough to matter: beyond minEffect percent, or any move at all from a median of 0.
   const matters = change === null ? mb !== ma : Math.abs(change) > minEffect;
-  if (constant(a) && constant(b)) {
+  if (constant(a) && constant(b) && (deterministic || ma === mb)) {
     return { ...out, exact: true, noise_percent: 0, verdict: ma === mb ? "same" : !matters ? "unclear" : mb < ma ? "better" : "worse" };
   }
   const test = mannWhitney(a, b);

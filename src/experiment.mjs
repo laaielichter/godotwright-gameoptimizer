@@ -6,7 +6,7 @@
 // ... as optimizer_bench writes them, plus `set.json` with the fixes that were applied when they were measured
 // (`stack`). A live experiment writes its sets under .gameoptimizer/experiments/<name>/samples/; `samples` replays
 // such a folder without Godot, so the same decisions can be made, checked and tested from recorded runs.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { Project, OptimizerError, realOf } from "./project.mjs";
@@ -15,18 +15,22 @@ import { bench, compare, findGodot, loadReport } from "./bench.mjs";
 import { journalEntries, undo } from "./journal.mjs";
 import { setupKey } from "./trend.mjs";
 import { sizeReport } from "./size.mjs";
-import { judgeMetric, runsNeeded } from "./stats.mjs";
+import { choose, judgeMetric, runsNeeded } from "./stats.mjs";
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 // The dummy renderer of a headless run reports 0 draw calls and 0 video memory: no measurement.
 const gpu = (v) => (v === 0 ? null : num(v));
 
-/** The metrics an experiment judges: [key, name, reader]. Lower is better for every one of them. */
+/**
+ * The metrics an experiment judges: [key, name, reader, random]. Lower is better for every one of them. `random`:
+ * the value varies by chance from run to run (frame times, hitches), so a few runs that happen to agree are no
+ * exact measurement; the counts and the memory follow from the content.
+ */
 export const METRICS = [
-  ["frame_p50", "frame_ms p50", (r) => num(r.frame_ms?.p50)],
-  ["frame_p95", "frame_ms p95", (r) => num(r.frame_ms?.p95)],
-  ["frame_p99", "frame_ms p99", (r) => num(r.frame_ms?.p99)],
-  ["hitches", "hitches", (r) => num(r.hitch_count)],
+  ["frame_p50", "frame_ms p50", (r) => num(r.frame_ms?.p50), true],
+  ["frame_p95", "frame_ms p95", (r) => num(r.frame_ms?.p95), true],
+  ["frame_p99", "frame_ms p99", (r) => num(r.frame_ms?.p99), true],
+  ["hitches", "hitches", (r) => num(r.hitch_count), true],
   ["draw_calls", "draw calls (avg)", (r) => gpu(r.monitors?.draw_calls?.avg)],
   ["primitives", "primitives (avg)", (r) => gpu(r.monitors?.primitives?.avg)],
   ["video_mem", "video memory MB (max)", (r) => gpu(r.monitors?.video_mem_mb?.max)],
@@ -43,17 +47,33 @@ export const STRUCTURAL = new Set(["instancing", "partition", "origin"]);
 const NEEDS_INSTALL = new Set(["partition", "origin"]);
 const REIMPORT = new Set(["install", "textures", "audio", "lods", "animation"]);
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
+// Device names on Windows, with or without an extension: a folder of that name cannot be made there.
+const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+// The sets a run writes (baseline, 01-<fix>, ...): a live run replaces these and only these.
+const RUN_SET = /^(baseline|\d+-.+)$/;
 const MAX_RUNS = 200;
 
 export function experimentName(value, what = "name") {
   const name = value === undefined ? "experiment" : value;
-  if (typeof name !== "string" || !NAME.test(name) || name.endsWith(".")) throw new OptimizerError(`${what} must be 1 to 64 letters, digits, "_", "-" or "." and start with a letter, digit or "_", got ${JSON.stringify(value)}.`);
+  if (typeof name !== "string" || !NAME.test(name) || name.endsWith(".") || RESERVED.test(name)) throw new OptimizerError(`${what} must be 1 to 64 letters, digits, "_", "-" or "." and start with a letter, digit or "_", and not be a Windows device name (con, prn, aux, nul, com0-9, lpt0-9), got ${JSON.stringify(value)}.`);
   return name;
 }
 
 export const experimentDir = (project, name) => join(project.root, ".gameoptimizer", "experiments", name);
 
+/**
+ * `p` (under the project's .gameoptimizer folder) as it is, when no symbolic link on the way takes it out of the
+ * project: the experiment deletes and writes there, and a link in a cloned project must not send that elsewhere.
+ */
+function ownState(project, p) {
+  const want = join(realOf(project.root), relative(project.root, p));
+  const real = realOf(p);
+  if (real !== want) throw new OptimizerError(`${p} leads through a symbolic link to ${real}: nothing was deleted or written.`, "An experiment only writes its own folder under .gameoptimizer/experiments/ in the project. Remove the link, or run the experiment on the project it belongs to.");
+  return p;
+}
+
 function ensureState(project, dir) {
+  ownState(project, dir);
   mkdirSync(dir, { recursive: true });
   const ignore = join(project.root, ".gameoptimizer", ".gdignore");
   if (!existsSync(ignore)) writeFileSync(ignore, "");
@@ -65,12 +85,13 @@ const byNumber = (a, b) => a.localeCompare(b, "en", { numeric: true });
 
 /** Reads a folder of benchmark reports as one sample set: {name, dir, stack, runs: [{file, report}], unreadable}. */
 export function readSet(dir, name = basename(dir)) {
-  const set = { name, dir, stack: null, runs: [], unreadable: [] };
+  const set = { name, dir, stack: null, origin: null, runs: [], unreadable: [] };
   const meta = join(dir, "set.json");
   if (existsSync(meta)) {
     try {
       const data = JSON.parse(readFileSync(meta, "utf8").replace(/^﻿/, ""));
       if (Array.isArray(data?.stack) && data.stack.every((s) => typeof s === "string")) set.stack = data.stack;
+      if (typeof data?.origin === "string") set.origin = data.origin;
     } catch {
       set.unreadable.push({ file: "set.json", reason: "not valid JSON" });
     }
@@ -109,14 +130,18 @@ export const setName = (index, fix) => (index === 0 ? "baseline" : `${String(ind
 /**
  * The recorded set that measured `stack` (the fixes applied, in order). A set that recorded its stack must match
  * it. A set without one (reports collected by hand) is found by its folder name, `baseline` or `NN-fix` or `fix`,
- * and marked `unverified`. `mismatch`: a set of that name exists but measured another stack.
+ * and marked `unverified`. `mismatch`: a set of that name exists but measured another stack. A set of action
+ * measure records no stack (it measured whatever the code was then), so it never stands in for a state of the loop.
  */
 function findSet(sets, stack, index) {
   const want = stackKey(stack);
-  const exact = sets.find((s) => s.stack && stackKey(s.stack) === want);
+  const last = stack[stack.length - 1];
+  sets = sets.filter((s) => s.origin !== "measure");
+  const exacts = sets.filter((s) => s.stack && stackKey(s.stack) === want);
+  // Two sets of one stack (a recording put together from two runs): the one of the name the loop gives it.
+  const exact = exacts.find((s) => s.name === setName(index, last)) ?? exacts[0];
   if (exact) return { set: exact };
   // By name: the number in front says when it was measured, not what; any `NN-fix` or `fix` folder is that fix.
-  const last = stack[stack.length - 1];
   const names = stack.length === 0 ? ["baseline"] : [setName(index, last)];
   const named = sets.find((s) => (stack.length === 0 ? s.name === "baseline" : s.name === last || (s.name.endsWith(`-${last}`) && /^\d+$/.test(s.name.slice(0, -last.length - 1)))));
   if (!named) return { set: null, wanted: names[0] };
@@ -129,7 +154,8 @@ function findSet(sets, stack, index) {
 /**
  * Measures `runs` runs of a project as it is and stores them as a sample set in `dir`. Each run is an
  * optimizer_bench run; its report (and screenshots) are moved out of the project's benchmark folder, so the
- * history and the regression budget of the project do not fill up with samples.
+ * history and the regression budget of the project do not fill up with samples. `stack` null: the set measured the
+ * project as it was (action measure), not a state of the loop; set.json then says `origin: "measure"`.
  */
 export async function measureSet(project, dir, { runs, stack, options = {}, reimport = false, benchFn = bench }) {
   rmSync(dir, { recursive: true, force: true });
@@ -138,15 +164,26 @@ export async function measureSet(project, dir, { runs, stack, options = {}, reim
   for (let i = 1; i <= runs; i++) {
     const label = `experiment-sample-${i}`;
     const r = await benchFn(project.root, { ...options, label, reimport: reimport && i === 1 });
-    renameSync(r.file, join(dir, `run-${i}.json`));
+    moveFile(r.file, join(dir, `run-${i}.json`));
     if (r.shots && existsSync(r.shots)) {
       cpSync(r.shots, join(dir, `run-${i}`), { recursive: true });
       rmSync(r.shots, { recursive: true, force: true });
     }
     for (const e of r.errors ?? []) if (!errors.includes(e)) errors.push(e);
   }
-  writeFileSync(join(dir, "set.json"), JSON.stringify({ stack, runs, measured: new Date().toISOString() }, null, 1));
+  writeFileSync(join(dir, "set.json"), JSON.stringify({ ...(stack ? { stack } : { origin: "measure" }), runs, measured: new Date().toISOString() }, null, 1));
   return { ...readSet(dir), errors: errors.slice(0, 10) };
+}
+
+/** Moves a file, also to another drive or file system (where a rename fails with EXDEV): copied, then removed. */
+export function moveFile(from, to, rename = renameSync) {
+  try {
+    rename(from, to);
+  } catch (e) {
+    if (e?.code !== "EXDEV") throw e;
+    copyFileSync(from, to);
+    rmSync(from, { force: true });
+  }
 }
 
 // ---- judging two sets -------------------------------------------------------------------------------------------
@@ -179,12 +216,13 @@ export function judgeSets(before, after, { confidence = 0.95, minEffect = 2, obj
   if (keys.size > 1) {
     return result("not comparable", `The runs differ in GPU, renderer, resolution, window, mode, headless or scene (${keys.size} different setups in ${before.name} and ${after.name}): measure every run on the same machine in the same way.`);
   }
-  const need = runsNeeded(confidence);
-  if (Math.min(before.runs.length, after.runs.length) < need) notes.push(`With ${before.runs.length} and ${after.runs.length} runs no difference in a metric that varies can be significant at ${Math.round(confidence * 100)}%: measure at least ${need} runs per set.`);
+  // The smallest p two groups of these sizes can give at all is 2 / (m + n over m); above alpha nothing can be shown.
+  const [m, n] = [before.runs.length, after.runs.length];
+  if (2 / choose(m + n, m) > 1 - confidence + 1e-12) notes.push(`With ${m} and ${n} runs no difference in a metric that varies can be significant at ${Math.round(confidence * 100)}%: measure at least ${runsNeeded(confidence)} runs per set.`);
   if (software(before) || software(after)) notes.push("Software renderer: frame times show CPU-side and relative cost, not what a GPU will do. Draw calls, primitives, nodes and memory are exact.");
   const rows = [];
-  for (const [key, name, get] of METRICS) {
-    const j = judgeMetric(before.runs.map((r) => get(r.report)), after.runs.map((r) => get(r.report)), { confidence, minEffect });
+  for (const [key, name, get, random] of METRICS) {
+    const j = judgeMetric(before.runs.map((r) => get(r.report)), after.runs.map((r) => get(r.report)), { confidence, minEffect, deterministic: !random });
     if (j && j.runs[0] === before.runs.length && j.runs[1] === after.runs.length) rows.push({ key, metric: name, ...j, confidence });
   }
   if (size && num(size.before) !== null && num(size.after) !== null) {
@@ -211,10 +249,19 @@ export function judgeSets(before, after, { confidence = 0.95, minEffect = 2, obj
   if (worse.length) return done("regression", `Significantly worse: ${worse.map(describe).join("; ")}.`);
   if (picture.visual === "changed") return done("picture changed", `The screenshots differ in ${picture.worst_change_percent}% of the pixels at the worst station (limit ${visualLimit}%): look at them before keeping this.`);
   if (maxRegression !== null) {
-    // Not shown to be worse is not shown to be safe: every varying metric must exclude a regression of this size.
-    const open = guards.filter((r) => !r.exact && r.verdict !== "better" && (r.ci_percent === null || r.ci_percent[1] > maxRegression));
+    // Not shown to be worse is not shown to be safe: every metric must exclude a regression of this size. An exact
+    // metric does so by its values; a varying one by the upper end of its interval, in percent of the median
+    // before, or (from a median of 0, where any rise is unbounded in percent) by an interval that ends at 0.
+    const over = (r) => {
+      if (r.exact) return r.change_percent === null ? r.after > r.before : r.change_percent > maxRegression;
+      if (r.ci_percent) return r.ci_percent[1] > maxRegression;
+      return !(r.ci && r.ci[1] <= 0);
+    };
+    const why = (r) => (r.exact ? `exactly ${r.change_percent === null ? `${r.before} -> ${r.after}` : `+${r.change_percent}%`}` : r.ci_percent ? `interval up to +${r.ci_percent[1]}%` : r.ci ? `interval up to +${r.ci[1]} from a median of 0` : "no interval with these runs");
+    const open = guards.filter((r) => r.verdict !== "better" && over(r));
     if (open.length) {
-      return done("regression not ruled out", `A regression of more than ${maxRegression}% cannot be ruled out for ${open.map((r) => `${r.metric} (${r.ci_percent ? `interval up to +${r.ci_percent[1]}%` : "no interval with these runs"})`).join(", ")}: measure more runs, or drop max_regression.`);
+      const fix = open.every((r) => r.exact) ? "the runs show it exactly, so more runs will not change it: take the change back, or raise max_regression" : "measure more runs, or drop max_regression";
+      return done("regression not ruled out", `A regression of more than ${maxRegression}% cannot be ruled out for ${open.map((r) => `${r.metric} (${why(r)})`).join(", ")}: ${fix}.`);
     }
   }
   if (better.length) return done("improvement", `Significantly better: ${better.map(describe).join("; ")}. Nothing is significantly worse.`);
@@ -296,16 +343,12 @@ function patchOf(project, candidate, kept) {
 // ---- the loop -----------------------------------------------------------------------------------------------------
 
 /** The fixes to try: the given ones, or the audit's plan without its optional and structural steps. */
-function hypotheses(candidate, fixes, known, target) {
+function hypotheses(candidate, fixes, target) {
   const plan = audit(candidate, { target }).plan.steps;
   const byFix = new Map(plan.map((s) => [s.args.fix, s]));
   const strip = (args) => Object.fromEntries(Object.entries(args).filter(([k]) => k !== "project"));
   if (fixes?.length) {
-    const seen = new Set();
     return fixes.map((fix) => {
-      if (!known.includes(fix)) throw new OptimizerError(`Unknown fix "${fix}".`, `Fixes: ${known.join(", ")}.`);
-      if (seen.has(fix)) throw new OptimizerError(`fixes names "${fix}" twice.`, "An experiment tries each fix once.");
-      seen.add(fix);
       const step = byFix.get(fix);
       return { fix, args: step ? strip(step.args) : { fix }, title: step?.title ?? fix, in_plan: !!step };
     });
@@ -315,6 +358,19 @@ function hypotheses(candidate, fixes, known, target) {
   const left = plan.filter(out).map((s) => s.args.fix);
   return { list: plan.filter((s) => !out(s)).map((s) => ({ fix: s.args.fix, args: strip(s.args), title: s.title, in_plan: true })), left };
 }
+
+/** The named fixes are known and each named once: checked before anything is copied or deleted. */
+function checkFixes(fixes, known) {
+  const seen = new Set();
+  for (const fix of fixes ?? []) {
+    if (!known.includes(fix)) throw new OptimizerError(`Unknown fix "${fix}".`, `Fixes: ${known.join(", ")}.`);
+    if (seen.has(fix)) throw new OptimizerError(`fixes names "${fix}" twice.`, "An experiment tries each fix once.");
+    seen.add(fix);
+  }
+}
+
+const noBaseline = (base, replay, samplesDir, recorded) =>
+  new OptimizerError(`The baseline has ${base.set ? base.set.runs.length : "no"} readable runs: an experiment needs at least 2 runs of the game before any fix.`, replay ? `Put the benchmark reports of the unchanged game in ${join(samplesDir, "baseline")}. Sets found: ${recorded.map((s) => `${s.name} (${s.runs.length} runs${s.origin === "measure" ? ", of action measure: never a state of the loop" : ""})`).join(", ") || "none"}.` : "Look at the errors of optimizer_bench on this project.");
 
 /**
  * Runs the experiment. `samples`: replay the recorded sets of that folder (no Godot). Without it every state is
@@ -337,17 +393,25 @@ export async function runExperiment(opts, { applyFix, knownFixes, benchFn = benc
       throw new OptimizerError(`${e.message} A live experiment measures every step in Godot.`, `${e.hint ?? ""}\nWithout Godot: pass samples, a folder of recorded sample sets (one folder per measured state), to replay an experiment that was measured elsewhere.`.trim());
     }
   }
-  ensureState(project, dir);
-  const candidate = makeCandidate(project, resolve(opts.candidate ?? join(dir, "candidate")), { name, importCache: !replay });
-  const picked = hypotheses(candidate, opts.fixes, knownFixes, opts.target);
-  const list = Array.isArray(picked) ? picked : picked.list;
+  checkFixes(opts.fixes, knownFixes);
   const samplesDir = replay ? resolve(opts.samples.trim()) : join(dir, "samples");
-  if (!replay) rmSync(samplesDir, { recursive: true, force: true });
+  // Every input is checked before the earlier copy or any set is touched: a mistake leaves the last result as it was.
+  if (replay) {
+    const b = findSet(recorded, [], 0);
+    if (!b.set || b.set.runs.length < 2) throw noBaseline(b, replay, samplesDir, recorded);
+  }
+  ensureState(project, dir);
+  if (!replay) ownState(project, samplesDir);
+  const candidate = makeCandidate(project, resolve(opts.candidate ?? ownState(project, join(dir, "candidate"))), { name, importCache: !replay });
+  const picked = hypotheses(candidate, opts.fixes, opts.target);
+  const list = Array.isArray(picked) ? picked : picked.list;
+  // A live run replaces the sets it writes itself (baseline, 01-<fix>, ...); the sets of action measure stay.
+  if (!replay && existsSync(samplesDir)) for (const n of readdirSync(samplesDir)) if (RUN_SET.test(n)) rmSync(join(samplesDir, n), { recursive: true, force: true });
   const options = { scene: opts.scene, frames: opts.frames, warmup: opts.warmup, mode: opts.bench_mode, renderer: opts.renderer, resolution: opts.resolution, headless: opts.headless, godot: opts.godot };
   let pendingImport = false;
   const obtain = async (stack, index) => {
     if (replay) return findSet(recorded, stack, index);
-    const set = await measureSet(candidate, join(samplesDir, setName(index, stack[stack.length - 1])), { runs, stack, options, reimport: pendingImport, benchFn });
+    const set = await measureSet(candidate, ownState(project, join(samplesDir, setName(index, stack[stack.length - 1]))), { runs, stack, options, reimport: pendingImport, benchFn });
     pendingImport = false;
     return { set };
   };
@@ -355,9 +419,7 @@ export async function runExperiment(opts, { applyFix, knownFixes, benchFn = benc
   const steps = [];
   const kept = [];
   const base = await obtain([], 0);
-  if (!base.set || base.set.runs.length < 2) {
-    throw new OptimizerError(`The baseline has ${base.set ? base.set.runs.length : "no"} readable runs: an experiment needs at least 2 runs of the game before any fix.`, replay ? `Put the benchmark reports of the unchanged game in ${join(samplesDir, "baseline")}. Sets found: ${recorded.map((s) => `${s.name} (${s.runs.length} runs)`).join(", ") || "none"}.` : "Look at the errors of optimizer_bench on this project.");
-  }
+  if (!base.set || base.set.runs.length < 2) throw noBaseline(base, replay, samplesDir, recorded);
   if (base.unverified) warnings.push("The baseline set records no stack (no set.json): it is taken as the unchanged game.");
   let reference = base.set;
   let size = sizeOf(candidate);
@@ -465,9 +527,13 @@ function summary(set, get) {
 
 // ---- judging any two groups of runs -------------------------------------------------------------------------------
 
-/** A group of runs from its names: each a folder of reports, a report file, a set of the experiment, or a run label. */
+/**
+ * A group of runs from its names: each a set of the experiment, a folder of reports, a report file, or a run label,
+ * looked up in that order (a set of the experiment comes before a folder of that name in the current folder). A
+ * report without frame data counts as unreadable, wherever it comes from.
+ */
 export function resolveGroup(project, name, entries, what) {
-  const set = { name: what, dir: null, stack: null, runs: [], unreadable: [] };
+  const set = { name: what, dir: null, stack: null, origin: null, runs: [], unreadable: [] };
   const seen = new Set();
   const add = (s) => {
     for (const r of s.runs) if (!seen.has(r.file)) seen.add(r.file), set.runs.push(r);
@@ -477,11 +543,14 @@ export function resolveGroup(project, name, entries, what) {
     if (typeof entry !== "string" || !entry.trim()) throw new OptimizerError(`${what} holds ${JSON.stringify(entry)}, not a name.`);
     const e = entry.trim();
     const own = NAME.test(e) ? join(experimentDir(project, name), "samples", e) : null;
-    if (existsSync(e) && statSync(e).isDirectory()) add(readSet(resolve(e)));
-    else if (own && existsSync(own) && statSync(own).isDirectory()) add(readSet(own));
+    if (own && existsSync(own) && statSync(own).isDirectory()) add(readSet(own));
+    else if (existsSync(e) && statSync(e).isDirectory()) add(readSet(resolve(e)));
     else {
       const r = loadReport(project, e);
-      if (!seen.has(r.file)) seen.add(r.file), set.runs.push(r);
+      if (seen.has(r.file)) continue;
+      seen.add(r.file);
+      if (!(num(r.report.frame_ms?.p50) > 0)) set.unreadable.push({ file: e, reason: "no frame data" });
+      else set.runs.push(r);
     }
   }
   if (entries.length === 1) set.name = entries[0].trim();
@@ -517,11 +586,19 @@ export async function measureAction(opts, { benchFn = bench } = {}) {
   const name = experimentName(opts.name);
   if (opts.set === undefined) throw new OptimizerError("action measure needs set: the name of the sample set to measure.", 'For example set "before", then make your change and measure set "after"; action judge compares the two.');
   const set = experimentName(opts.set, "set");
+  if (RUN_SET.test(set)) throw new OptimizerError(`set "${set}" is a name the sets of a run have (baseline, 01-<fix>, ...): a live run of the experiment would replace it.`, 'Name it for the state it measures, e.g. "before" or "after".');
   if (benchFn === bench) findGodot(opts.godot);
   const dir = experimentDir(project, name);
   ensureState(project, dir);
+  const target = ownState(project, join(dir, "samples", set));
   const options = { scene: opts.scene, frames: opts.frames, warmup: opts.warmup, mode: opts.bench_mode, renderer: opts.renderer, resolution: opts.resolution, headless: opts.headless, godot: opts.godot };
-  const s = await measureSet(project, join(dir, "samples", set), { runs: opts.runs ?? 5, stack: [], options, reimport: opts.reimport === true, benchFn });
+  const s = await measureSet(project, target, { runs: opts.runs ?? 5, stack: null, options, reimport: opts.reimport === true, benchFn });
+  // The judge call that compares this set with the one measured before it, for this experiment.
+  const named = name === "experiment" ? "" : `, "name": ${JSON.stringify(name)}`;
+  const others = readSamples(join(dir, "samples")).map((x) => x.name).filter((x) => x !== set && !RUN_SET.test(x));
+  const prior = set === "before" ? null : others.includes("before") ? "before" : others.length === 1 ? others[0] : null;
+  const judgeCall = (b, a) => `optimizer_experiment {"action": "judge"${named}, "before": [${JSON.stringify(b)}], "after": [${JSON.stringify(a)}]}`;
+  const later = set === "after" ? "after-2" : "after";
   return {
     experiment: name,
     set,
@@ -529,9 +606,11 @@ export async function measureAction(opts, { benchFn = bench } = {}) {
     runs: s.runs.length,
     ...Object.fromEntries(METRICS.slice(0, 3).map(([key, , get]) => [key, summary(s, get)])),
     ...(s.errors.length ? { errors: s.errors } : {}),
-    next: set === "before" ? 'Make one change, then measure again with set "after" and call action judge.' : `Judge it: optimizer_experiment {"action": "judge", "before": ["before"], "after": ["${set}"]}.`,
+    next: prior ? `Judge it: ${judgeCall(prior, set)}.` : `Make one change, then measure again with set "${later}"${named ? ` and name ${JSON.stringify(name)}` : ""}, and judge it: ${judgeCall(set, later)}.`,
   };
 }
+
+const RESULT_KEYS = ["experiment", "project", "source", "samples", "settings", "baseline", "steps", "kept", "counts", "total", "patch", "warnings", "next"];
 
 /** The experiments of a project and what each decided. */
 export function experimentStatus(opts) {
@@ -542,11 +621,15 @@ export function experimentStatus(opts) {
     const name = experimentName(opts.name);
     const file = join(root, name, "experiment.json");
     if (existsSync(file)) {
+      let data;
       try {
-        return { ...JSON.parse(readFileSync(file, "utf8")), files: { result: file, report: join(root, name, "report.md") } };
+        data = JSON.parse(readFileSync(file, "utf8"));
       } catch (e) {
         throw new OptimizerError(`${file} is not valid JSON: ${e.message}`, "Run the experiment again.");
       }
+      if (!data || typeof data !== "object" || !Array.isArray(data.steps) || !data.counts || !data.settings || !data.patch) throw new OptimizerError(`${file} is not the result of an experiment.`, "Run the experiment again.");
+      // Only what a run writes: a file that came with the project cannot speak for the tool (its action, its text).
+      return { ...Object.fromEntries(RESULT_KEYS.filter((k) => k in data).map((k) => [k, data[k]])), files: { result: file, report: join(root, name, "report.md") } };
     }
     if (!names.includes(name)) throw new OptimizerError(`No experiment "${name}".`, names.length ? `Experiments here: ${names.join(", ")}.` : "Run optimizer_experiment first.");
   }
