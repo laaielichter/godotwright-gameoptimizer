@@ -424,6 +424,9 @@ npx -y github:laaielichter/godotwright-gameoptimizer fix ranges ./world --scene 
     <tr><th scope="rowgroup" colspan="3" style="background:var(--chip);font-weight:700">Agents and pull requests</th></tr>
     <tr><td><code>optimizer_status</code><span class="tag-new">0.3</span></td><td><code>status</code></td><td>Where the loop stands, and the next call, ready to make.</td></tr>
     <tr><td><code>optimizer_history</code><span class="tag-new">0.3</span></td><td><code>history</code></td><td>Every benchmark run, oldest first, against the baseline.</td></tr>
+    <tr><td><code>optimizer_size</code><span class="tag-new">0.4</span></td><td><code>size</code></td><td>What the build weighs by type and folder, largest files, duplicates; from the project or a .pck.</td></tr>
+    <tr><td><code>optimizer_plan</code><span class="tag-new">0.4</span></td><td><code>plan</code></td><td>The audit's plan as a checklist with the exact call per fix.</td></tr>
+    <tr><td><code>optimizer_doctor</code><span class="tag-new">0.4</span></td><td><code>doctor</code></td><td>Pre-flight of the machine and the project, with the command that fixes each problem.</td></tr>
     <tr><td><code>optimizer_check</code><span class="tag-new">0.3</span></td><td><code>check</code></td><td>Budgets for CI, a findings baseline, SARIF. Exit code 1 on a fail.</td></tr>
     <tr><td><code>optimizer_report</code><span class="tag-new">0.3</span></td><td><code>report</code></td><td>One Markdown page for a pull request; <code>--write</code> saves it.</td></tr>
     </tbody>

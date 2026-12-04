@@ -15,7 +15,7 @@ When a Godot game is slow, stutters, judders, loads slowly or uses too much memo
    every later run. `bound.text` says what the frame waits for (GPU, CPU rendering, scripts, physics, vsync, or
    unknown with the reason); `bound.fixes` are the plan steps that matter most for it.
 4. One plan step at a time: `optimizer_fix {project, fix}` (`dry_run: true` first when unsure), then
-   `optimizer_bench {project, label: "<fix>"}` (`reimport: true` after `textures`, `lods` or `audio`) and
+   `optimizer_bench {project, label: "<fix>"}` (`reimport: true` after `textures`, `lods`, `animation` or `audio`) and
    `optimizer_compare {project, run: "<fix>"}`.
 5. Keep the fix only when the verdict is "improvement, picture unchanged"; on a regression `optimizer_undo {project}`.
    On "mixed" or "more hitches", look at the hitches, then tune or undo. Commit before `instancing`, `partition` and

@@ -13,6 +13,7 @@ const KIT = "addons/gameoptimizer/";
 const POLICY_SCRIPT = `${KIT}go_world_policy.gd`;
 // Fixes that change .import files: the next run has to import first.
 const REIMPORT = new Set(["textures", "lods", "audio"]);
+REIMPORT.add("animation"); // the animation fix edits .import files too
 
 /** The kit as fix install sees it: a dry run lists every file and autoload it would write. */
 export function kitState(project) {

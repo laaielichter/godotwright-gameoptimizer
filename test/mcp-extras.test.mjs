@@ -150,7 +150,7 @@ test("prompts/get: one user message per prompt, whose tool calls fit the tools' 
       const props = def.inputSchema.properties;
       for (const [k, v] of Object.entries(args)) {
         assert.ok(k in props, `${p.name}: ${tool} takes ${k}`);
-        if (typeof props[k].type === "string") assert.equal(typeof v, props[k].type, `${p.name}: ${tool}.${k}`);
+        if (typeof props[k].type === "string") assert.equal(Number.isInteger(v) && props[k].type === "integer" ? "integer" : typeof v, props[k].type, `${p.name}: ${tool}.${k}`);
       }
       for (const req of def.inputSchema.required ?? []) assert.ok(req in args, `${p.name}: ${tool} gets ${req}`);
       assert.doesNotThrow(() => validateEnumArgs(def, args), `${p.name}: ${tool} ${JSON.stringify(args)}`);

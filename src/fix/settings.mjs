@@ -167,3 +167,6 @@ export function modelsWithoutLods(project) {
   }
   return out;
 }
+
+// The .import editing of this module, for the fixes that live next to it (fix/animation.mjs, fix/display.mjs).
+export { setImportParams };

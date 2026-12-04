@@ -274,7 +274,7 @@ input schemas.
 | `optimizer_census` | `census` | Starts a scene (project or `--pack game.pck`), lets it build, counts the live tree and reports findings. For worlds built from code. |
 | `optimizer_textures` | `textures` | GPU memory per texture, largest first. |
 | `optimizer_unused` | `unused` | Files nothing refers to, by folder with their size. Read-only; `--exclude-filter` gives the `export_presets.cfg` line that keeps them out of the build. |
-| `optimizer_fix` | `fix <name>` | `install`, `policy`, `settings`, `physics`, `export`, `textures`, `audio`, `lods`, `lights`, `ranges`, `instancing`, `partition`, `origin`. `dry_run` supported. |
+| `optimizer_fix` | `fix <name>` | `install`, `policy`, `settings`, `physics`, `export`, `textures`, `audio`, `lods`, `animation`, `lights`, `ranges`, `instancing`, `partition`, `origin`. `dry_run` supported. |
 | `optimizer_undo` | `undo [id] [project]` | Takes a fix back: the latest entry, or the journal entry `id` (a whole number in the journal; anything else is an error). `--list` shows the journal. Refused when a later fix touched the same files or uses what this one created (undo that one first), or when a file the fix wrote was edited since (`--force` overwrites those edits). A refusal is an error (exit code 2, `isError` over MCP) that says why; nothing is undone. |
 | `optimizer_bench` | `bench` | Runs the game with the probe: percentiles, hitches with position and cause, monitors, draw calls per pass, screenshots, and what bounds the frame at each station. `stations` or `fly`. |
 | `optimizer_compare` | `compare <run>` | Baseline against a run, per metric, per station and per screenshot, and which part of the frame the fix moved. Exit code 1 on a regression. Runs on another GPU, renderer or resolution get the verdict "not comparable" (exit code 1) unless `allow_different_hardware` is set; a report without frame data is refused. |
@@ -296,6 +296,8 @@ input schemas.
 | `physics` | Physics interpolation on; with `max_steps`, a cap on physics steps per frame. Risk: gameplay (call `reset_physics_interpolation()` after teleports). |
 | `export` | The shader baker (Godot 4.5+) and compressed binary scripts in `export_presets.cfg` (`preset` for one), nothing else. |
 | `textures`, `audio`, `lods` | `.import` files: VRAM compression and mipmaps for 3D textures (`size_limit` caps them), Quite OK Audio for WAV files of `min_seconds` (10) or more (IMA-ADPCM before 4.3), mesh LODs. Re-import after. |
+| `textures` with `fit_display` | Also `process/size_limit` for the 2D textures of `textures/oversized-for-display` that only stretched TextureRects draw, each at the largest size it is shown. Sprites are reported, not capped: a cap alone would shrink them. |
+| `animation` | `.import` files of animated models: the animation optimizer back on; with `compress` also animation compression (lossy, only on request). Re-import after (`reimport: true`). |
 | `lights`, `ranges` | Distance fade for lights (`paraboloid` for cheaper omni shadows); visibility ranges from each object's size (`pixels`), tiny shadow casters off. |
 | `instancing`, `partition` | Repeated meshes into one MultiMesh per cell; the world scene into streamed chunks with stand-ins (needs `install`). Structural: commit first. |
 | `origin` | A GOOrigin node under the world scene's root (needs `install`); `threshold` is the shift distance (2000 m). |
@@ -349,6 +351,24 @@ input schemas.
   textures over 2048 px on mobile, lights per mesh over the Mobile and Compatibility limits, occluders on the web,
   native resolution on the Steam Deck, temporal AA and foveation with MSAA in VR. `export_presets.cfg` is evidence
   only; it never changes the target.
+- **2D texture sizes**: images that Sprite2D, AnimatedSprite2D, TextureRect and NinePatchRect nodes draw at half
+  their pixel size or less, from the scale chain, the control's rect, the viewport and stretch settings and Camera2D
+  zoom, with the VRAM a cap would save. Left out, and counted, when scale is animated or set from a script, when zoom
+  cannot be bounded or when anything else uses the image.
+- **More per-frame script rules**: `queue_redraw()` on every frame with a `_draw` that does real work, a
+  RichTextLabel rebuilt every frame, untyped variables in arithmetic inside hot loops, a scene instantiated on every
+  frame without a pool.
+- **Bodies and particles**: contact monitoring on many rigid bodies, concave (trimesh) shapes on bodies that move,
+  GPUParticles3D whose particles leave the default visibility box, visibility boxes and rects so large nothing is
+  culled, heavy CPUParticles where GPU particles run.
+- **Imported animations**: animated models whose import turns the animation optimizer off (tracks and keyframes
+  from the glTF file), and very large animation sets kept uncompressed.
+- **Fonts**: large glyph preloads, a font used at many sizes or on large Label3D text without MSDF, oversampling
+  above 1 at large sizes, font files of 4 MB or more that the project theme or the main scene loads.
+- **UI**: containers nested ten deep, a hundred visible wrapping labels, `clip_children` and CanvasGroup over large
+  subtrees, stacked full-screen translucent layers.
+- **How the game runs**: input accumulation turned off for good, low processor mode for Control-only applications
+  (info), more than 120 physics ticks, no frame cap for the `mobile` target.
 - **The runtime kit**: installed but no quality tier ever applied; the audit names the findings that stay quiet
   because of it.
 

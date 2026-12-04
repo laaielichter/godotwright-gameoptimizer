@@ -17,6 +17,8 @@ import { EXTRA_TOOLS } from "./tools/index.mjs";
 import { census } from "./census.mjs";
 import { bench, compare, importProject, findGodot } from "./bench.mjs";
 import { textureInventory } from "./analyze/textures.mjs";
+import { fixAnimation } from "./fix/animation.mjs";
+import { fixTexturesForDisplay } from "./fix/display.mjs";
 import { writeDemoWorld } from "./demo.mjs";
 import { EXPLAIN, resolveExplain } from "./explain.mjs";
 
@@ -94,12 +96,23 @@ const FIXES = {
     needsScene: false,
     summary: "Writes the recommended project settings.",
   },
-  textures: { run: (p, tx, a) => fixTextures(p, tx, { sizeLimit: a.size_limit ?? 0 }), needsScene: false, summary: "VRAM compression and mipmaps for textures used in 3D (edits .import files; re-import after)." },
+  textures: {
+    // fit_display adds the 2D pass: a size cap for the textures that stretched TextureRects alone draw (fix/display.mjs).
+    run: (p, tx, a) => {
+      const result = fixTextures(p, tx, { sizeLimit: a.size_limit ?? 0 });
+      if (!a.fit_display) return result;
+      const display = fixTexturesForDisplay(p, tx);
+      return { ...result, display, next: result.next ?? (display.textures ? "Re-import: `godot --headless --path <project> --import` (optimizer_bench does it for you)." : undefined) };
+    },
+    needsScene: false,
+    summary: "VRAM compression and mipmaps for textures used in 3D; with fit_display also a size cap for 2D textures drawn much smaller than they are (edits .import files; re-import after).",
+  },
   physics: { run: (p, tx, a) => fixPhysics(p, tx, { interpolation: a.interpolation !== false, maxSteps: a.max_steps }), needsScene: false, summary: "Physics interpolation on, and a cap on physics steps per frame (project settings)." },
   export: { run: (p, tx, a) => fixExport(p, tx, { preset: a.preset }), needsScene: false, summary: "Export presets: shader baker on (Godot 4.5+), scripts exported as binary tokens." },
   origin: { run: (p, tx, a) => fixOrigin(p, tx, { scene: a.scene, threshold: a.threshold }), needsScene: true, summary: "Adds a GOOrigin floating-origin node to the world scene (needs install)." },
   audio: { run: (p, tx, a) => fixAudio(p, tx, { minSeconds: a.min_seconds }), needsScene: false, summary: "Compresses long WAV imports (music, ambience) in their .import files; re-import after." },
   lods: { run: (p, tx) => fixLods(p, tx), needsScene: false, summary: "Turns on LOD and shadow-mesh generation for imported models." },
+  animation: { run: (p, tx, a) => fixAnimation(p, tx, { compress: a.compress === true }), needsScene: false, summary: "Turns the import's animation optimizer back on for animated models; with compress also animation compression (edits .import files; re-import after)." },
   lights: { run: (p, tx, a) => fixLights(p, tx, { scene: a.scene, paraboloid: !!a.paraboloid }), needsScene: true, summary: "Distance fade for omni and spot lights." },
   ranges: { run: (p, tx, a) => fixRanges(p, tx, { scene: a.scene, pixels: a.pixels ?? 6, shadows: a.shadows !== false, fade: !!a.fade }), needsScene: true, summary: "Visibility ranges from each object's size; tiny objects stop casting shadows." },
   instancing: { run: (p, tx, a) => fixInstancing(p, tx, { scene: a.scene, cellSize: a.cell_size, minCount: a.min_count ?? 12, pixels: a.pixels ?? 6 }), needsScene: true, summary: "Repeated meshes become one MultiMesh per world cell." },
@@ -312,7 +325,7 @@ export const TOOLS = [
     name: "optimizer_fix",
     title: "Apply one optimization",
     description:
-      "Applies one fix and records it in a journal so optimizer_undo can take it back. Fixes: install (runtime kit: quality tiers, adaptive governor, streamer, spawn queue, shader prewarm), policy (worlds built from code: meshes and lights that enter the tree at run time get a visibility range from their size, no shadow when tiny, a distance fade), settings (project settings), textures (VRAM compression and mipmaps for 3D textures), lods (mesh LODs for imported models), audio (compressed imports for long WAV files), physics (interpolation and a step cap), export (shader baker, binary scripts in export presets), origin (GOOrigin floating origin; needs install), lights (distance fade), ranges (visibility ranges sized from each object, tiny shadow casters off), instancing (repeated meshes into one MultiMesh per world cell), partition (world scene into streamed chunks; needs install). Use dry_run first. Order: as optimizer_audit's plan lists them; measure with optimizer_bench before and after.",
+      "Applies one fix and records it in a journal so optimizer_undo can take it back. Fixes: install (runtime kit: quality tiers, adaptive governor, streamer, spawn queue, shader prewarm), policy (worlds built from code: meshes and lights that enter the tree at run time get a visibility range from their size, no shadow when tiny, a distance fade), settings (project settings), textures (VRAM compression, mipmaps), lods (mesh LODs), animation (import optimizer), audio (compressed imports for long WAV files), physics (interpolation and a step cap), export (shader baker, binary scripts in export presets), origin (GOOrigin floating origin; needs install), lights (distance fade), ranges (visibility ranges sized from each object, tiny shadow casters off), instancing (repeated meshes into one MultiMesh per world cell), partition (world scene into streamed chunks; needs install). Use dry_run first. Order: as optimizer_audit's plan lists them; measure with optimizer_bench before and after.",
     inputSchema: {
       type: "object",
       required: ["fix"],
@@ -334,6 +347,8 @@ export const TOOLS = [
         fade: { type: "boolean", description: "ranges: fade objects out over the margin instead of a hysteresis switch (costs a transparent pass while fading)." },
         paraboloid: { type: "boolean", description: "lights: switch small shadowed omni lights to dual-paraboloid shadows (2 passes instead of 6; slightly softer)." },
         size_limit: { type: "integer", minimum: 0, maximum: 16384, description: "textures: also cap texture size at this many pixels, a whole number from 0 to 16384 (0: no cap)." },
+        fit_display: { type: "boolean", description: "textures: also write process/size_limit for the 2D textures of textures/oversized-for-display that only stretched TextureRects draw, each at the largest size it is shown (default false)." },
+        compress: { type: "boolean", description: "animation: also turn on animation compression (compression/enabled) for the models the audit lists; lossy, so only on request (default false)." },
         min_seconds: { type: "number", minimum: 0, description: "audio: compress WAV files at least this long (default 10 s)." },
         interpolation: { type: "boolean", description: "physics: turn physics interpolation on (default true)." },
         max_steps: { type: "number", description: "physics: physics steps per frame at most (default: from the project)." },
