@@ -54,7 +54,8 @@ function streamedScenes(project) {
  */
 function pickScene(project, scene) {
   if (scene) {
-    const rel = project.rel(scene);
+    // relInside: a scene outside the project is refused here, so a dry run refuses exactly what the real run does.
+    const rel = project.relInside(scene);
     if (!project.exists(rel)) throw new OptimizerError(`Scene not found: ${rel}`, "Pass a .tscn path relative to the project folder.");
     return rel;
   }
@@ -74,6 +75,13 @@ function pickScene(project, scene) {
   }
   if (!best || best.weight === 0) throw new OptimizerError("No 3D scene found in the project.", "Pass `scene`.");
   return best.s;
+}
+
+/** A page of the cost map's cells, with the totals that say whether there is more. */
+function cellPage(cells, limit, offset) {
+  const page = cells.slice(offset, offset + limit);
+  const next = offset + page.length;
+  return { cells: page, cells_total: cells.length, cells_offset: offset, cells_returned: page.length, ...(next < cells.length ? { cells_next_offset: next } : {}) };
 }
 
 const FIXES = {
@@ -128,9 +136,50 @@ const show = (v) => (v === undefined ? "nothing" : typeof v === "number" && !Num
 // Inputs whose handler checks them itself with its own message (undo ids, #22: "Invalid undo ID ...").
 const OWN_CHECK = { optimizer_undo: new Set(["id"]) };
 
+const squash = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+function editDistance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+/** The input of `names` that `given` most likely means: the same letters in another case style (dryRun, dry-run), else a near miss. */
+export function nearestInput(given, names) {
+  const g = squash(given);
+  if (!g) return null;
+  const same = names.find((n) => squash(n) === g);
+  if (same) return same;
+  let best = null;
+  for (const n of names) {
+    const d = editDistance(g, squash(n));
+    if (d <= Math.max(1, Math.floor(Math.min(g.length, squash(n).length) / 4)) + 1 && d < Math.min(g.length, squash(n).length) && (!best || d < best.d)) best = { n, d };
+  }
+  return best?.n ?? null;
+}
+
+/**
+ * An input the tool does not have is an error, never ignored: `dryRun: true` for dry_run would otherwise write for
+ * real. The message names the input meant when one is close. Every tool's inputSchema says additionalProperties:
+ * false, and this enforces it for the CLI and the MCP server.
+ */
+export function rejectUnknownArgs(tool, args) {
+  const names = Object.keys(tool.inputSchema.properties ?? {});
+  const unknown = Object.keys(args).filter((k) => !names.includes(k));
+  if (!unknown.length) return;
+  const told = unknown.map((k) => {
+    const near = nearestInput(k, names);
+    return near ? `"${k}" (did you mean \`${near}\`?)` : `"${k}"`;
+  });
+  throw new OptimizerError(`Unknown input${unknown.length > 1 ? "s" : ""} ${told.join(", ")} for ${tool.name}. Nothing was run.`, `Inputs: ${names.join(", ")}.`);
+}
+
 export function validateArgs(tool, args) {
   const props = tool.inputSchema.properties ?? {};
   const out = {};
+  rejectUnknownArgs(tool, args);
   for (const [name, value] of Object.entries(args)) if (!(value === null && Object.hasOwn(props, name))) out[name] = value;
   const is = (type, v) =>
     type === "number" ? typeof v === "number" && Number.isFinite(v)
@@ -161,14 +210,15 @@ export function validateArgs(tool, args) {
 export function validateRanges(tool, args) {
   for (const [name, def] of Object.entries(tool.inputSchema.properties ?? {})) {
     const v = args[name];
-    if (typeof v !== "number" || !def) continue;
+    if (typeof v !== "number" || !def || OWN_CHECK[tool.name]?.has(name)) continue;
     const { minimum: min, exclusiveMinimum: xmin, maximum: max, exclusiveMaximum: xmax } = def;
-    const ok = (min === undefined || v >= min) && (xmin === undefined || v > xmin) && (max === undefined || v <= max) && (xmax === undefined || v < xmax);
+    const ok = (def.type !== "integer" || Number.isInteger(v)) && (min === undefined || v >= min) && (xmin === undefined || v > xmin) && (max === undefined || v <= max) && (xmax === undefined || v < xmax);
     if (ok) continue;
     const low = xmin !== undefined ? `greater than ${xmin}` : min !== undefined ? `of at least ${min}` : null;
     const high = xmax !== undefined ? `less than ${xmax}` : max !== undefined ? `${low ? "" : "of "}at most ${max}` : null;
     const what = def.type === "integer" ? "a whole number" : "a number";
-    throw new OptimizerError(`--${name.replace(/_/g, "-")} must be ${what} ${[low, high].filter(Boolean).join(" and ")}, got ${show(v)}.`);
+    const range = [low, high].filter(Boolean).join(" and ");
+    throw new OptimizerError(`--${name.replace(/_/g, "-")} must be ${what}${range ? ` ${range}` : ""}, got ${show(v)}.`);
   }
 }
 
@@ -231,7 +281,9 @@ export const TOOLS = [
         scene: sceneProp,
         cell_size: { type: "number", description: "Cell size in metres. Default: chosen from the size of the world." },
         view_distance: { type: "number", description: "How far the camera sees objects that have no visibility range, in metres (default 1000)." },
-        cells: { type: "boolean", description: "Also return every cell (can be thousands). Default false." },
+        cells: { type: "boolean", description: "Also return the cells, a page at a time (limit, offset), with cells_total. Default false." },
+        limit: { type: "integer", minimum: 1, maximum: 5000, description: "With cells: how many cells to return, a whole number from 1 to 5000 (default 500)." },
+        offset: { type: "integer", minimum: 0, description: "With cells: the first cell to return, a whole number of at least 0 (default 0). cells_next_offset of the answer is the next page." },
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -252,7 +304,7 @@ export const TOOLS = [
         hotspots: map.hotspots,
         route: routeFromCostMap(map),
         picture: { legend: "load per cell (near-weighted triangles, draws and shadowed lights), ' .:-=+*#%@' from none to the heaviest", map: renderCostMap(map) },
-        ...(a.cells ? { cells: map.cells } : {}),
+        ...(a.cells ? cellPage(map.cells, a.limit ?? 500, a.offset ?? 0) : {}),
       };
     },
   },
@@ -260,7 +312,7 @@ export const TOOLS = [
     name: "optimizer_fix",
     title: "Apply one optimization",
     description:
-      "Applies one fix and records it in a journal so optimizer_undo can take it back. Fixes: install (runtime kit: quality tiers, adaptive governor, streamer, spawn queue, shader prewarm), policy (for worlds built from code: every mesh and light that enters the tree at run time gets a visibility range from its size, no shadow when tiny, a distance fade), settings (project settings), textures (VRAM compression and mipmaps for 3D textures), lods (mesh LODs for imported models), audio (compressed imports for long WAV files), physics (interpolation and a step cap), export (shader baker, binary scripts in export presets), origin (GOOrigin floating origin; needs install), lights (distance fade), ranges (visibility ranges sized from each object, tiny shadow casters off), instancing (repeated meshes into one MultiMesh per world cell), partition (world scene into streamed chunks; needs install). Use dry_run first to see what would change. Order: as optimizer_audit's plan lists them; measure with optimizer_bench before and after.",
+      "Applies one fix and records it in a journal so optimizer_undo can take it back. Fixes: install (runtime kit: quality tiers, adaptive governor, streamer, spawn queue, shader prewarm), policy (worlds built from code: meshes and lights that enter the tree at run time get a visibility range from their size, no shadow when tiny, a distance fade), settings (project settings), textures (VRAM compression and mipmaps for 3D textures), lods (mesh LODs for imported models), audio (compressed imports for long WAV files), physics (interpolation and a step cap), export (shader baker, binary scripts in export presets), origin (GOOrigin floating origin; needs install), lights (distance fade), ranges (visibility ranges sized from each object, tiny shadow casters off), instancing (repeated meshes into one MultiMesh per world cell), partition (world scene into streamed chunks; needs install). Use dry_run first. Order: as optimizer_audit's plan lists them; measure with optimizer_bench before and after.",
     inputSchema: {
       type: "object",
       required: ["fix"],
@@ -269,24 +321,24 @@ export const TOOLS = [
         fix: { type: "string", enum: Object.keys(FIXES), description: "Which fix." },
         scene: sceneProp,
         dry_run: { type: "boolean", description: "Report what would change and write nothing." },
-        pixels: { type: "number", exclusiveMinimum: 0, description: "ranges, instancing, partition, policy: an object is dropped where it is smaller than this many pixels at 1080p (default 6; higher is more aggressive; above 0)." },
+        pixels: { type: "number", exclusiveMinimum: 0, maximum: 1080, description: "ranges, instancing, partition, policy: an object is dropped where it is smaller than this many pixels at 1080p (default 6; higher is more aggressive; above 0, at most 1080)." },
         cell_size: { type: "number", description: "instancing, partition: cell size in metres (default: from the size of the world)." },
         load_radius: { type: "number", exclusiveMinimum: 0, description: "partition: distance at which detail chunks load (default 2.5 cells)." },
-        far_radius: { type: "number", exclusiveMinimum: 0, description: "partition: distance at which chunks of large objects load (default: as far as each is visible)." },
+        far_radius: { type: "number", exclusiveMinimum: 0, description: "partition: distance at which chunks of large objects load (default: as far as each is visible). Must be greater than load_radius." },
         far: { type: "boolean", description: "partition: keep large objects visible beyond the load radius (default true). false: everything loads at load_radius." },
         stand_ins: { type: "boolean", description: "partition: draw the large parts of unloaded chunks with a light stand-in scene, one MultiMesh per mesh (default true). false: large objects go into far chunks as real nodes." },
         nodes: { type: "array", items: { type: "string" }, description: "partition: only these container node paths (default: every plain Node3D with many children)." },
-        min_children: { type: "number", minimum: 0, description: "partition: a container needs this many children (default 24)." },
-        min_count: { type: "number", minimum: 0, description: "instancing: merge a mesh that is placed at least this many times (default 12)." },
+        min_children: { type: "integer", minimum: 0, description: "partition: a container needs this many children, a whole number (default 24)." },
+        min_count: { type: "integer", minimum: 0, description: "instancing: merge a mesh that is placed at least this many times, a whole number (default 12)." },
         shadows: { type: "boolean", description: "ranges: also stop objects smaller than 70 cm casting shadows (default true)." },
         fade: { type: "boolean", description: "ranges: fade objects out over the margin instead of a hysteresis switch (costs a transparent pass while fading)." },
         paraboloid: { type: "boolean", description: "lights: switch small shadowed omni lights to dual-paraboloid shadows (2 passes instead of 6; slightly softer)." },
-        size_limit: { type: "number", minimum: 0, description: "textures: also cap texture size at this many pixels (0: no cap)." },
+        size_limit: { type: "integer", minimum: 0, maximum: 16384, description: "textures: also cap texture size at this many pixels, a whole number from 0 to 16384 (0: no cap)." },
         min_seconds: { type: "number", minimum: 0, description: "audio: compress WAV files at least this long (default 10 s)." },
         interpolation: { type: "boolean", description: "physics: turn physics interpolation on (default true)." },
         max_steps: { type: "number", description: "physics: physics steps per frame at most (default: from the project)." },
         preset: { type: "string", description: "export: only this export preset, by name (default: every preset)." },
-        threshold: { type: "number", description: "origin: distance from the origin in metres that triggers a shift (default 2000)." },
+        threshold: { type: "number", exclusiveMinimum: 0, description: "origin: distance from the origin in metres that triggers a shift (default 2000)." },
         target: { ...targetProp, description: "settings: the hardware the recommended settings are for (desktop default, mobile, web, steamdeck, vr)." },
       },
     },
@@ -297,6 +349,9 @@ export const TOOLS = [
       if (!def) throw new OptimizerError(`Unknown fix "${a.fix}".`, `Fixes: ${Object.keys(FIXES).join(", ")}.`);
       if (a.fix === "instancing" || a.fix === "partition") validateCellSize(a.cell_size);
       validateRanges(toolByName.get("optimizer_fix"), a);
+      if (a.fix === "partition" && typeof a.load_radius === "number" && typeof a.far_radius === "number" && a.far_radius <= a.load_radius) {
+        throw new OptimizerError(`--far-radius must be greater than --load-radius (${a.load_radius}), got ${a.far_radius}.`, "Large objects load at far_radius, detail at load_radius: the far radius is the outer one. Nothing was written.");
+      }
       const project = new Project(a.project ?? ".");
       const args = { ...a };
       if (def.needsScene) args.scene = pickScene(project, a.scene);
@@ -349,8 +404,8 @@ export const TOOLS = [
         project: projectProp,
         scene: sceneProp,
         label: { type: "string", description: 'Name of this run, e.g. "baseline" or "after-instancing". Default: run-N.' },
-        frames: { type: "number", description: "Frames to measure in total (default 300)." },
-        warmup: { type: "number", description: "Frames before measuring (default 30)." },
+        frames: { type: "integer", minimum: 1, maximum: 1000000, description: "Frames to measure in total, a whole number of at least 1 (default 300)." },
+        warmup: { type: "integer", minimum: 0, maximum: 1000000, description: "Frames before measuring, a whole number of at least 0 (default 30)." },
         mode: { type: "string", enum: ["stations", "fly"], description: "stations (default): stand at each hotspot, measure, take a screenshot. fly: move along the route, which exercises streaming and shows hitches." },
         tier: { type: "string", description: "Quality tier to apply first (needs the runtime kit): low, medium, high, ultra, cinematic." },
         resolution: { type: "string", description: 'Window size, e.g. "1920x1080".' },
@@ -358,7 +413,7 @@ export const TOOLS = [
         headless: { type: "boolean", description: "No rendering: script, physics and scene cost only." },
         route: { type: "string", description: "Route file to use instead of the generated one: {mode, stations:[{pos:[x,y,z], look_at:[x,y,z]}]}." },
         reimport: { type: "boolean", description: "Import the project before the run (needed after the textures or lods fix)." },
-        fixed_fps: { type: "number", description: "Game time per frame as a frame rate (default 60): every run then sees the same animation and sun state at the same frame. 0: real time." },
+        fixed_fps: { type: "number", minimum: 0, maximum: 1000, description: "Game time per frame as a frame rate (default 60): every run then sees the same animation and sun state at the same frame. 0: real time." },
         godot: { type: "string", description: "Path of the Godot 4 binary (default: $GODOT, then PATH)." },
       },
     },
@@ -412,13 +467,14 @@ export const TOOLS = [
         project: projectProp,
         baseline: { type: "string", description: 'Label of the baseline run (default "baseline").' },
         run: { type: "string", description: "Label of the run to judge." },
-        noise: { type: "number", description: "Changes within this many percent count as the same (default 5)." },
-        visual_limit: { type: "number", description: "A picture counts as changed when more than this percent of its pixels differ (default 2)." },
+        noise: { type: "number", minimum: 0, maximum: 100, description: "Changes within this many percent count as the same, from 0 to 100 (default 5)." },
+        visual_limit: { type: "number", minimum: 0, maximum: 100, description: "A picture counts as changed when more than this percent of its pixels differ, from 0 to 100 (default 2)." },
+        allow_different_hardware: { type: "boolean", description: "Judge the run although its GPU, renderer or resolution differs from the baseline's. Default false: the verdict is then \"not comparable\" (with what differs) and the command exits 1." },
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     handler(a) {
-      return compare(new Project(a.project ?? "."), a.baseline ?? "baseline", a.run, { noise: a.noise ?? 5, visualLimit: a.visual_limit ?? 2 });
+      return compare(new Project(a.project ?? "."), a.baseline ?? "baseline", a.run, { noise: a.noise ?? 5, visualLimit: a.visual_limit ?? 2, allowDifferentHardware: !!a.allow_different_hardware });
     },
   },
   {
@@ -432,8 +488,8 @@ export const TOOLS = [
         project: projectProp,
         pack: { type: "string", description: "Path of an exported game's .pck, instead of a project folder." },
         scene: { type: "string", description: "Scene to start (default: the main scene)." },
-        seconds: { type: "number", description: "How long the world gets to build before it is counted (default 20; a large streamed world needs more)." },
-        frames: { type: "number", description: "And at least this many frames (default 120)." },
+        seconds: { type: "number", minimum: 0, maximum: 3600, description: "How long the world gets to build before it is counted, from 0 to 3600 (default 20; a large streamed world needs more)." },
+        frames: { type: "integer", minimum: 1, maximum: 1000000, description: "And at least this many frames, a whole number of at least 1 (default 120)." },
         headless: { type: "boolean", description: "No rendering: counts are the same, draw-call monitors are 0. Use it on machines without a GPU." },
         label: { type: "string", description: "Name of the report (default census)." },
         detail: { type: "string", enum: ["brief", "full"], description: "brief (default): findings and totals. full: also every table of the report." },
@@ -520,6 +576,8 @@ export const TOOLS = [
 ];
 
 TOOLS.push(...EXTRA_TOOLS);
+// No tool takes inputs it does not list: validateArgs refuses them (rejectUnknownArgs), and the schema says so.
+for (const t of TOOLS) t.inputSchema.additionalProperties = false;
 
 export const toolByName = new Map(TOOLS.map((t) => [t.name, t]));
 export { FIXES };

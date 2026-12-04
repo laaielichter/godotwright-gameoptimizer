@@ -50,6 +50,29 @@ export function worldScenes(project, world, { scene, limit = 6 } = {}) {
   return pick;
 }
 
+/**
+ * Text scenes and resources that are not what their name says: a .tscn without a [gd_scene header or a .tres
+ * without [gd_resource (empty, binary, cut off, another format). The rules read them as empty, so the audit lists
+ * them instead of counting an unread scene as a clean one. [{file, reason}]
+ */
+export function unreadableResources(project) {
+  const out = [];
+  for (const f of project.ext(".tscn", ".tres")) {
+    const text = project.text(f);
+    const want = f.toLowerCase().endsWith(".tscn") ? "gd_scene" : "gd_resource";
+    let reason = null;
+    if (text === null) reason = "the file cannot be read";
+    else if (!text.trim()) reason = "the file is empty";
+    else if (text.slice(0, 4096).includes("\0")) reason = "binary data, not a text " + (want === "gd_scene" ? "scene" : "resource");
+    else {
+      const first = /^\s*(?:;[^\n]*\n\s*)*(\[[^\]\n]{0,200})/.exec(text.slice(0, 8192))?.[1] ?? "";
+      if (!new RegExp(`^\\[${want}\\b`).test(first)) reason = `no [${want}] header${/^\[gd_(scene|resource)\b/.test(first) ? ` (it starts with ${first.split(/\s/)[0]}${first.includes(" ") ? " ...]" : "]"})` : ""}`;
+    }
+    if (reason) out.push({ file: f, reason });
+  }
+  return out;
+}
+
 export function audit(root, options = {}) {
   const started = Date.now();
   const project = root instanceof Project ? root : new Project(root);
@@ -85,6 +108,7 @@ export function audit(root, options = {}) {
     findings.push({ id: "models/lods-disabled", severity: noLods.some((m) => m.triangles >= 50000) ? "medium" : "low", category: "geometry", title: `${noLods.length} models are imported without mesh LODs`, detail: "Godot generates LODs on import and switches between them by size on screen, for free at run time. These models have generate_lods off, so they are drawn at full detail at any distance.", evidence: noLods.slice(0, 8), fix: { fix: "lods" }, gain: "fewer triangles for distant models", risk: "reimport" });
   }
   const scripts = analyzeScripts(project);
+  const unreadable = unreadableResources(project);
   findings.push(...scripts.findings);
   if (!openWorld && scripts.findings.some((f) => f.id === "script/mesh-node-per-object" || f.id === "script/mesh-built-on-main-thread")) openWorld = true; // a world built from code
   const hasQualityKit = project.exists("addons/gameoptimizer/go_quality.gd");
@@ -114,6 +138,10 @@ export function audit(root, options = {}) {
     score: score(counts),
     findings,
     ...(kept.ignored.length ? { ignored: kept.ignored } : {}),
+    // What the audit did not read, with the reason: never a silent gap.
+    ...(scripts.skipped.count ? { skipped: { scripts: scripts.skipped.count, reasons: scripts.skipped.reasons } } : {}),
+    ...(scripts.truncated ? { truncated: { ...scripts.truncated, note: `The project has ${scripts.truncated.scripts} scripts; the script rules read the first ${scripts.truncated.scanned}. Findings in the others are missing.` } } : {}),
+    ...(unreadable.length ? { unreadable } : {}),
     // A baseline benchmark run, when there is one, says what bounds the frame: the plan marks the steps that act on it.
     // The settings step audits again for its context: it gets the target when it would not pick this one itself.
     plan: plan(findings, project.root, runBound(project, "baseline"), target !== (config.target ?? "desktop") ? { settings: { target } } : {}),

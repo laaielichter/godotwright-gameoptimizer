@@ -106,7 +106,11 @@ Node 20 or newer, ESM, zero runtime dependencies, no build step: `npx github:...
   GOOrigin under the world root, whose `hasOrigin()` keeps the far-from-origin rules quiet). Every fix writes through
   a `Transaction` (`src/journal.mjs`): dry run and undo come from there, never write files directly. The Transaction
   refuses any path outside the project root, and undo refuses to overwrite a file that changed after the fix unless
-  `force` is passed.
+  `force` is passed. The real path counts for a write (`Project.relInsideReal`): a folder that is a symbolic link out
+  of the project is read, never written through. A commit is all or nothing: each file goes through a temporary
+  file and a rename, and when a write fails everything is put back and the journal entry is dropped.
+- Inputs: every tool's schema is closed (`additionalProperties: false`); `validateArgs` refuses an unknown input
+  with the one that was meant, and enforces `integer`, `minimum` and `maximum`. Give a new numeric input its range.
 - `src/census.mjs`: runs `runtime/tools/go_census.gd` (a SceneTree script with no dependencies) on a project or a
   pack and turns the report into findings.
 - `src/bench.mjs`: runs Godot with the probe, imports, judges what bounds the frame (`frameBound`), compares reports

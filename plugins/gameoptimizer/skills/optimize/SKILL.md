@@ -36,7 +36,8 @@ there instead of starting over.
 4. Verdict "improvement, picture unchanged": keep it and commit. "regression": `optimizer_undo`. "mixed" or "more
    hitches": look at the hitches, then tune or undo. "the picture changed": look at the screenshots in `shots`, then
    keep, tune (`pixels`, `load_radius`, `far_radius`) or undo. "the picture was not compared": measure both runs in
-   `stations` mode with a display before you keep it. `frame.text` says which part of the frame the fix moved; when
+   `stations` mode with a display before you keep it. "not comparable": the runs differ in GPU, renderer or
+   resolution; measure again like the baseline (`allow_different_hardware: true` judges them anyway). `frame.text` says which part of the frame the fix moved; when
    that part did not limit the frame, cut the part it names next.
 5. For findings without a fix, call `optimizer_explain {topic: "<finding id>"}` and change the code or content
    yourself. Re-run the audit: the finding should be gone.

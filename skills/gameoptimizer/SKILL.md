@@ -28,7 +28,8 @@ A call without `project` uses `$GAMEOPTIMIZER_PROJECT`, else the current folder.
 4. Verdict "improvement, picture unchanged": keep it and commit. "regression": `optimizer_undo`. "mixed" or "more
    hitches": look at the hitches, then tune or undo. "the picture changed": look at the screenshots in `shots`, then
    keep, tune (`pixels`, `load_radius`, `far_radius`) or undo. "the picture was not compared": measure both runs in
-   `stations` mode with a display before you keep it.
+   `stations` mode with a display before you keep it. "not comparable": the runs differ in GPU, renderer or
+   resolution; measure again like the baseline (`allow_different_hardware: true` judges them anyway).
    `frame.text` of the comparison says which part of the frame the fix moved. When it says that part did not limit
    the frame, the next fix should cut the part it names.
 5. To undo explicitly, call `optimizer_undo {project, id?: number}`. Omit `id` to undo the latest

@@ -143,12 +143,12 @@ test("fix inputs out of range (pixels 0 or below, a negative radius, size_limit,
   try {
     const before = snapshot(d.dir);
     for (const [argv, re] of [
-      [["fix", "ranges", d.dir, "--pixels", "-5"], /^error: --pixels must be a number greater than 0, got -5\./],
-      [["fix", "ranges", d.dir, "--pixels", "0"], /^error: --pixels must be a number greater than 0, got 0\./],
-      [["fix", "policy", d.dir, "--pixels", "-1"], /^error: --pixels must be a number greater than 0, got -1\./],
-      [["fix", "textures", d.dir, "--size-limit", "-1"], /^error: --size-limit must be a number of at least 0, got -1\./],
+      [["fix", "ranges", d.dir, "--pixels", "-5"], /^error: --pixels must be a number greater than 0 and at most 1080, got -5\./],
+      [["fix", "ranges", d.dir, "--pixels", "0"], /^error: --pixels must be a number greater than 0 and at most 1080, got 0\./],
+      [["fix", "policy", d.dir, "--pixels", "-1"], /^error: --pixels must be a number greater than 0 and at most 1080, got -1\./],
+      [["fix", "textures", d.dir, "--size-limit", "-1"], /^error: --size-limit must be a whole number of at least 0 and at most 16384, got -1\./],
       [["fix", "audio", d.dir, "--min-seconds", "-2"], /^error: --min-seconds must be a number of at least 0, got -2\./],
-      [["fix", "instancing", d.dir, "--min-count", "-3"], /^error: --min-count must be a number of at least 0, got -3\./],
+      [["fix", "instancing", d.dir, "--min-count", "-3"], /^error: --min-count must be a whole number of at least 0, got -3\./],
       [["fix", "partition", d.dir, "--load-radius", "0"], /^error: --load-radius must be a number greater than 0, got 0\./],
       [["fix", "partition", d.dir, "--far-radius", "-10"], /^error: --far-radius must be a number greater than 0, got -10\./],
     ]) {
@@ -158,7 +158,7 @@ test("fix inputs out of range (pixels 0 or below, a negative radius, size_limit,
     }
     const m = await tool("optimizer_fix", { project: d.dir, fix: "instancing", pixels: -5 });
     assert.equal(m.result.isError, true);
-    assert.match(text(m), /^--pixels must be a number greater than 0, got -5\./);
+    assert.match(text(m), /^--pixels must be a number greater than 0 and at most 1080, got -5\./);
     // A handler called directly (the library API) checks it too.
     assert.throws(() => call("optimizer_fix", { project: d.dir, fix: "ranges", pixels: -5 }), /--pixels must be a number greater than 0/);
     assert.deepEqual(snapshot(d.dir), before, "nothing was written");

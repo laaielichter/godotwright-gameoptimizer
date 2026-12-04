@@ -67,7 +67,8 @@ function inputBudgets(v) {
       for (const part of s.split(",").filter((x) => x.trim())) {
         const m = /^\s*([A-Za-z0-9_]+)\s*=\s*(\S+)\s*$/.exec(part);
         if (!m) throw new OptimizerError(`budgets: cannot read "${part}".`, "Write --budgets high_max=0,score_min=80 or a JSON object.");
-        const n = Number(m[2]);
+        // Decimal numbers only: Number("0x10") is 16, and a budget of 16 is not what was written.
+        const n = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(m[2]) ? Number(m[2]) : NaN;
         obj[m[1]] = m[2] === "null" ? null : Number.isNaN(n) ? m[2] : n; // a word stays a word, so the error shows it
       }
     }
@@ -120,6 +121,32 @@ function chosenBaseline(project, v) {
   if (existsSync(file) && statSync(file).isDirectory()) throw new OptimizerError(`baseline_file ${file} is a folder.`, `Name the file, such as ${BASELINE_FILE}.`);
   return file;
 }
+
+// Files of a Godot project: check never writes its SARIF or its baseline over one, whatever it holds.
+const GODOT_FILE = /(?:^|[\\/])(?:project\.godot|export_presets\.cfg|override\.cfg)$|\.(?:godot|tscn|scn|tres|res|gd|gdshader|gdshaderinc|gdextension|cs|import|uid|cfg|pck|png|jpe?g|webp|svg|exr|hdr|glb|gltf|obj|fbx|wav|ogg|mp3|ttf|otf)$/i;
+
+/**
+ * Refuses an output path that would destroy something: a Godot project file by its name, a folder, or an existing
+ * file that is not what check itself writes there (`ours` judges its JSON). An empty file may be replaced.
+ */
+function safeOutput(file, input, kind, ours) {
+  if (GODOT_FILE.test(file)) throw new OptimizerError(`${input} ${file} is a Godot project file by its name: check does not write its ${kind} there. Nothing was written.`, `Give a .json${kind === "SARIF report" ? " or .sarif" : ""} file.`);
+  if (!existsSync(file)) return;
+  if (statSync(file).isDirectory()) throw new OptimizerError(`${input} ${file} is a folder.`, "Name the file.");
+  const text = readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+  if (!text.trim()) return;
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    /* not JSON: not ours */
+  }
+  if (data === null || typeof data !== "object" || !ours(data)) {
+    throw new OptimizerError(`${input} ${file} exists and is not a ${kind} written by this tool: it is not overwritten. Nothing was written.`, "Give another file name, or delete the file first if it really may go.");
+  }
+}
+const isSarif = (d) => typeof d.version === "string" && Array.isArray(d.runs);
+const isBaseline = (d) => Array.isArray(d.findings) && (d.tool === undefined || d.tool === "godotwright-gameoptimizer");
 
 /** The baseline to read: the chosen file, else gameoptimizer.baseline.json, else the old .gameoptimizer/audit-baseline.json. */
 function baselineToRead(project, chosen) {
@@ -184,6 +211,9 @@ export function check(a = {}) {
   for (const k of Object.keys(budgets)) if (budgets[k] === null) delete budgets[k];
   const chosen = chosenBaseline(project, a.baseline_file);
   const sarif = a.sarif ? sarifBase(project, a.sarif_root) : null;
+  // Both outputs are checked before the audit runs and before either is written.
+  if (sarif) safeOutput(resolve(a.sarif), "sarif", "SARIF report", isSarif);
+  if (a.save_baseline) safeOutput(chosen ?? join(project.root, BASELINE_FILE), "baseline_file", "findings baseline", isBaseline);
   const baseline = a.new_only ? readBaseline(baselineToRead(project, chosen)) : null;
 
   const r = audit(project, { target: a.target });

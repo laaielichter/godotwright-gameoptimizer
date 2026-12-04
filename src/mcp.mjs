@@ -17,6 +17,38 @@ const INSTRUCTIONS = `Performance optimizer for Godot 4 games. Loop: optimizer_a
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const BATCH_VERSION = "2025-03-26";
 
+// A tools/call answer goes out twice, as text and as structuredContent (2025-06-18). On a connection that agreed on
+// a version with structuredContent, a text block above this size is shortened (long lists cut, with their length)
+// so the answer is not paid for twice; the whole result stays in structuredContent. Older versions get all of it
+// as text, as they have nothing else.
+const STRUCTURED_VERSIONS = new Set(["2025-06-18"]);
+export const TEXT_LIMIT = 12000;
+
+function clip(value, items, depth = 0) {
+  if (typeof value === "string") return value.length > 600 ? `${value.slice(0, 600)}... (${value.length} characters)` : value;
+  if (Array.isArray(value)) {
+    const head = value.slice(0, items).map((v) => clip(v, items, depth + 1));
+    return value.length > items ? [...head, `... ${value.length - items} more (${value.length} in all)`] : head;
+  }
+  if (value !== null && typeof value === "object") {
+    if (depth >= 6) return "{...}";
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clip(v, items, depth + 1)]));
+  }
+  return value;
+}
+
+/** The text block of a result: the whole JSON, or on a structuredContent connection a shortened one when it is large. */
+export function resultText(result, session = {}) {
+  const full = JSON.stringify(result, null, 1);
+  if (full === undefined || full.length <= TEXT_LIMIT || !STRUCTURED_VERSIONS.has(session.protocolVersion)) return full;
+  const note = "Shortened: long lists are cut here; the complete result is in structuredContent.";
+  for (const items of [20, 10, 5, 3, 1]) {
+    const text = JSON.stringify(clip(result, items), null, 1);
+    if (text.length <= TEXT_LIMIT) return `${note}\n${text}`;
+  }
+  return `${note}\n${JSON.stringify(clip(result, 1)).slice(0, TEXT_LIMIT)}...`;
+}
+
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const errorReply = (id, code, message, data) => ({ jsonrpc: "2.0", id, error: { code, message, ...(data !== undefined ? { data } : {}) } });
 const usableId = (id) => typeof id === "string" || (typeof id === "number" && Number.isFinite(id));
@@ -57,15 +89,31 @@ async function one(msg, session) {
   const goodId = usableId(id);
   if (method === undefined && hasId && (Object.hasOwn(msg, "result") || Object.hasOwn(msg, "error"))) return null; // a response: this server sends no requests
   if (typeof method !== "string") return errorReply(goodId ? id : null, -32600, "Invalid Request: no method.");
-  if (!hasId) return null; // a notification: notifications/initialized and notifications/cancelled need nothing here
+  if (!hasId) {
+    // A notification is never answered. notifications/cancelled marks the request it names: when that call ends,
+    // its answer is dropped (MCP: "the receiver SHOULD ... not send a response for the cancelled request"). A fix
+    // that already wrote stays written and journaled; optimizer_undo takes it back.
+    if (method === "notifications/cancelled" && usableId(msg.params?.requestId)) {
+      const running = session.running?.get(msg.params.requestId);
+      if (running) running.cancelled = true;
+    }
+    return null;
+  }
   if (!goodId) return errorReply(null, -32600, `Invalid Request: the id must be a string or a number, got ${JSON.stringify(id)}.`);
   const fail = (code, message, data) => errorReply(id, code, message, data);
+  // Only tool calls can be cancelled (initialize must not be, and the rest answers at once).
+  const call = method === "tools/call" ? { cancelled: false } : null;
+  if (call) (session.running ??= new Map()).set(id, call);
   try {
-    return await route(msg, fail, session);
+    const answer = await route(msg, fail, session);
+    return call?.cancelled ? null : answer;
   } catch (e) {
+    if (call?.cancelled) return null;
     // Resources, prompts and completions throw InvalidParams for a bad request; anything else is our bug. Either
     // way the client gets an answer, and the server keeps running.
     return e instanceof InvalidParams ? fail(-32602, e.message, e.data) : fail(-32603, `Internal error: ${e?.message ?? e}`);
+  } finally {
+    if (call && session.running?.get(id) === call) session.running.delete(id);
   }
 }
 
@@ -85,16 +133,23 @@ async function route({ id, method, params }, fail, session) {
     case "tools/call": {
       const tool = toolByName.get(params?.name);
       if (!tool) return fail(-32602, `Unknown tool: ${params?.name}`);
+      // A failed call is a result with isError and a stable code in structuredContent.error: invalid_input (an
+      // input the schema refuses, an unknown or a missing one), no_project, failed (the tool said why it could not
+      // run) or internal_error (our bug).
+      let stage = "invalid_input";
       try {
         const given = params.arguments ?? {};
         if (!isObject(given)) throw new OptimizerError(`The arguments of ${tool.name} must be an object, got ${JSON.stringify(given)}.`);
         const args = validateArgs(tool, given);
         for (const req of tool.inputSchema.required ?? []) if (args[req] === undefined) throw new OptimizerError(`Missing required input "${req}".`);
+        stage = "failed";
         const result = await tool.handler(applyDefaults(tool, args));
-        return reply({ content: [{ type: "text", text: JSON.stringify(result, null, 1) }], structuredContent: result });
+        return reply({ content: [{ type: "text", text: resultText(result, session) }], structuredContent: result });
       } catch (e) {
-        const message = e instanceof OptimizerError ? `${e.message}${e.hint ? `\n${e.hint}` : ""}` : `Internal error: ${e?.stack ?? e}`;
-        return reply({ content: [{ type: "text", text: message }], isError: true });
+        const known = e instanceof OptimizerError;
+        const message = known ? `${e.message}${e.hint ? `\n${e.hint}` : ""}` : `Internal error: ${e?.stack ?? e}`;
+        const error = { code: known ? (e.code ?? stage) : "internal_error", message: known ? e.message : String(e?.message ?? e), ...(known && e.hint ? { hint: e.hint } : {}) };
+        return reply({ content: [{ type: "text", text: message }], structuredContent: { error }, isError: true });
       }
     }
     case "resources/list":
