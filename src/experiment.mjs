@@ -76,7 +76,11 @@ function ensureState(project, dir) {
   ownState(project, dir);
   mkdirSync(dir, { recursive: true });
   const ignore = join(project.root, ".gameoptimizer", ".gdignore");
-  if (!existsSync(ignore)) writeFileSync(ignore, "");
+  try {
+    writeFileSync(ignore, "", { flag: "wx" }); // create only: an existing file (or link) is left as it is
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+  }
 }
 
 // ---- sample sets ------------------------------------------------------------------------------------------------
@@ -678,7 +682,8 @@ export function experimentText(r) {
   return L.join("\n");
 }
 
-const mdRow = (cells) => `| ${cells.map((c) => String(c).replace(/\|/g, "\\|")).join(" | ")} |`;
+/** One Markdown table row: line breaks become spaces, then backslashes and pipes are escaped, so no cell can end early. */
+export const mdRow = (cells) => `| ${cells.map((c) => String(c).replace(/[\r\n\u2028\u2029]+/g, " ").replace(/[\\|]/g, "\\$&")).join(" | ")} |`;
 const mdMetrics = (metrics) => [mdRow(["Metric", "Before", "After", "Change", "Interval", "p", "Noise", "Verdict"]), mdRow(["---", "---:", "---:", "---:", "---:", "---:", "---:", "---"]), ...metrics.map((m) => mdRow([m.metric, m.before, m.after, signed(m.change_percent), interval(m), m.exact ? "-" : m.p, m.exact ? "0%" : `${m.noise_percent}%`, m.verdict]))];
 
 export function experimentMarkdown(r) {

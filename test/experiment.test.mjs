@@ -794,3 +794,9 @@ test("run (live): a copy on another file system works", { skip: otherFs ? false 
     t.cleanup();
   }
 });
+
+test("report tables escape backslashes before pipes and keep each cell on one line", async () => {
+  const { mdRow } = await import("../src/experiment.mjs");
+  assert.equal(mdRow(["a\\b|c", "two\nlines"]), "| a\\\\b\\|c | two lines |");
+  assert.equal(mdRow(["end\\|x"]), "| end\\\\\\|x |");
+});
