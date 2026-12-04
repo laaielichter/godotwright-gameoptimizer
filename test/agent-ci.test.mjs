@@ -16,9 +16,10 @@ import { toolByName } from "../src/tools.mjs";
 
 const refused = (fn, re) => assert.throws(fn, (e) => e instanceof OptimizerError && re.test(`${e.message} ${e.hint ?? ""}`));
 // A script with a high finding (load() every frame) whose file name needs escaping everywhere.
-// Windows has no < > " : in file names; the escaping of those is covered by the pure-function test below.
+const NASTY = 'a&b <x>,"q":1%.gd';
+// On disk: Windows has no < > " : in file names, so the file there gets the characters it allows.
 const WIN = process.platform === "win32";
-const NASTY = WIN ? "a&b x,q%.gd" : 'a&b <x>,"q":1%.gd';
+const NASTY_FILE = WIN ? "a&b x,q%.gd" : NASTY;
 const NASTY_ANNOTATED = WIN ? "a&b x%2Cq%25.gd" : 'a&b <x>%2C"q"%3A1%25.gd';
 const SCRIPT = 'extends Node\n\nfunc _process(delta):\n\tvar r = load("res://thing.tres")\n';
 
@@ -134,7 +135,7 @@ test("summary: a Markdown table of budgets and findings with escaped cells", () 
 });
 
 test("check: junit, annotations and summary through the tool and the command line; project files are never replaced", async () => {
-  const t = mini({ [`scripts/${NASTY}`]: SCRIPT, "data/levels.xml": "<levels/>", "docs/notes.md": "# Notes\n" });
+  const t = mini({ [`scripts/${NASTY_FILE}`]: SCRIPT, "data/levels.xml": "<levels/>", "docs/notes.md": "# Notes\n" });
   const cwd = process.cwd();
   process.chdir(t.dir);
   const env = process.env.GITHUB_STEP_SUMMARY;
