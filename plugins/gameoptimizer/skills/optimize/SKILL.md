@@ -44,6 +44,16 @@ there instead of starting over.
 5. For findings without a fix, call `optimizer_explain {topic: "<finding id>"}` and change the code or content
    yourself. Re-run the audit: the finding should be gone.
 
+`optimizer_experiment {project}` runs steps 2 to 4 with proof: it copies the project, applies the plan's fixes one
+at a time, measures each state 5 times (`runs`) and keeps a fix only when a metric is significantly better and none
+is significantly worse; the rest is undone on the copy, and your project is not changed. Read each step's
+`decision`, `reason` and `metrics` (change, confidence interval, p, noise), then apply what was kept with the calls
+in `patch.apply`. Name structural fixes to try them: `optimizer_experiment {project, fixes: ["instancing"]}`. Without
+Godot, replay runs recorded elsewhere: `optimizer_experiment {project, samples: "<folder>"}`. For a change of your
+own: `optimizer_experiment {project, action: "measure", set: "before"}`, change one thing, measure `set: "after"`,
+then `optimizer_experiment {project, action: "judge"}`. "no significant change" means take it back or measure more
+runs, not keep it.
+
 `optimizer_history {project}` lists every run against the baseline when you lose track of what helped
 (`trend: true` adds the slope per metric and the run where it jumped). `optimizer_plan {project}` gives the plan as
 a checklist with every call, `optimizer_doctor {project}` checks the machine before you start, and

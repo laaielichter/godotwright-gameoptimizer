@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### New tool
+
+- `optimizer_experiment` (`experiment`): the measured loop with the judgement built in. It copies the project,
+  applies the plan's fixes one at a time, measures each state several times and keeps a fix only when a metric is
+  significantly better and none is significantly worse; the rest is undone on the copy. The project itself is not
+  changed: the result is the evidence per fix (median before and after, the Hodges-Lehmann confidence interval,
+  the exact Mann-Whitney p, the run-to-run noise, the smallest effect the runs could show) and the `optimizer_fix`
+  calls that apply what was kept. `--samples` replays recorded runs, so the loop also runs without Godot and in CI
+  from artifacts. `--action judge` gives the same verdict for any two groups of runs, such as a change you made
+  yourself (exit code 1 on a regression); `--action measure` records a set; `--action status` lists experiments.
+  Guide: [docs/experiments.md](docs/experiments.md).
+- New MCP prompt `prove-fixes`.
+
 ## 0.4.0
 
 Build size without Godot, 24 new audit rules, CI outputs, a run trend, an HTML report, and a hardening pass over

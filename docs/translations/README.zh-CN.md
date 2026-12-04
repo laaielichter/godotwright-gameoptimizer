@@ -257,8 +257,8 @@ args = ["-y", "github:laaielichter/godotwright-gameoptimizer", "mcp"]
 **不用 MCP？** 每个工具也是一个带 `--json` 的 CLI 命令。[AGENTS.md](../../AGENTS.md) 和 [llms.txt](../../llms.txt)
 描述了整个流程；[skills/gameoptimizer](../../skills/gameoptimizer/SKILL.md) 就是同样内容的智能体技能。通过 MCP，
 服务器还提供资源（流程、技能、运行时 API、`gameoptimizer://explain/{topic}`，以及当前工程的包体报告
-`gameoptimizer://project/size` 和基准趋势 `gameoptimizer://project/trend`）和七个提示词：
-`optimize`、`fix-stutter`、`reduce-vram`、`optimize-for-mobile`、`ci-budget`、`size-diet`、`ci-setup`。
+`gameoptimizer://project/size` 和基准趋势 `gameoptimizer://project/trend`）和八个提示词：
+`optimize`、`fix-stutter`、`reduce-vram`、`optimize-for-mobile`、`ci-budget`、`size-diet`、`ci-setup`、`prove-fixes`。
 
 实测需要 Godot 4（4.3 或更新；开发时用的是 4.7.2）：传入 `godot` 或设置 `GODOT`。路径不存在或跑不起来就是报错，
 绝不会退回到 PATH 上的另一个 godot。审计、成本地图、不带实测预算的 `check`，以及所有修复，都不需要 Godot。

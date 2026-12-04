@@ -397,11 +397,11 @@ npx -y github:laaielichter/godotwright-gameoptimizer audit ./world
 npx -y github:laaielichter/godotwright-gameoptimizer fix ranges ./world --scene world/world.tscn --dry-run</pre>
     <p class="panel-note">Every tool is a CLI command with <code>--json</code>. <a href="https://github.com/laaielichter/godotwright-gameoptimizer/blob/main/AGENTS.md">AGENTS.md</a> and <a href="https://github.com/laaielichter/godotwright-gameoptimizer/blob/main/llms.txt">llms.txt</a> describe the loop for agents without MCP.</p>
   </div>
-  <p class="caption">On Windows, if <code>npx</code> does not start from the client: <code>"command": "cmd", "args": ["/c", "npx", "-y", ...]</code>. Over MCP the server also offers resources and seven prompts: <code>optimize</code>, <code>fix-stutter</code>, <code>reduce-vram</code>, <code>optimize-for-mobile</code>, <code>ci-budget</code>, <code>size-diet</code>, <code>ci-setup</code>.</p>
+  <p class="caption">On Windows, if <code>npx</code> does not start from the client: <code>"command": "cmd", "args": ["/c", "npx", "-y", ...]</code>. Over MCP the server also offers resources and eight prompts: <code>optimize</code>, <code>fix-stutter</code>, <code>reduce-vram</code>, <code>optimize-for-mobile</code>, <code>ci-budget</code>, <code>size-diet</code>, <code>ci-setup</code>, <code>prove-fixes</code>.</p>
 </div></section>
 
 <section id="tools"><div class="wrap">
-  <h2>19 tools</h2>
+  <h2>20 tools</h2>
   <p class="sub">Every tool is both an MCP tool and a CLI command with <code>--json</code>. Run <code>gameoptimizer tools</code> for their input schemas.</p>
   <div class="scroll"><table>
     <thead><tr><th scope="col">Tool</th><th scope="col">CLI</th><th scope="col">What it does</th></tr></thead>
@@ -423,6 +423,7 @@ npx -y github:laaielichter/godotwright-gameoptimizer fix ranges ./world --scene 
     <tr><th scope="rowgroup" colspan="3" style="background:var(--chip);font-weight:700">Measure it (Godot 4.3+)</th></tr>
     <tr><td><code>optimizer_bench</code></td><td><code>bench</code></td><td>Percentiles, hitches with cause, monitors, draw calls per pass, screenshots, what bounds the frame.</td></tr>
     <tr><td><code>optimizer_compare</code></td><td><code>compare</code></td><td>Per metric, per station, per screenshot, and which part of the frame moved. Exit code 1 on a regression.</td></tr>
+    <tr><td><code>optimizer_experiment</code></td><td><code>experiment</code></td><td>Tries fixes one at a time on a copy, measures each several times, keeps only significant wins; <code>--samples</code> replays recorded runs without Godot, <code>--action judge</code> judges any two groups of runs. <a href="https://github.com/laaielichter/godotwright-gameoptimizer/blob/main/docs/experiments.md">Guide</a>.</td></tr>
     <tr><td><code>optimizer_census</code></td><td><code>census</code></td><td>Runs a scene (or a <code>.pck</code>), counts the live tree, names the script that built it.</td></tr>
     <tr><td><code>optimizer_import</code></td><td><code>import</code></td><td>Godot's import, also on machines without a GPU.</td></tr>
     </tbody>

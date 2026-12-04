@@ -38,6 +38,9 @@ open worlds; the 2D, audio, script, load-time and export rules apply to every ga
   every byte.
 - **Proves it.** The same camera route before and after: frame times, hitches, draw calls, memory, a pixel
   comparison of every screenshot, and what bounds the frame. A fix that does not win is undone.
+- **Decides on evidence.** `experiment` tries the fixes one at a time on a copy, measures each several times, and
+  keeps a fix only when the runs show a significant win and no regression. Your project is not touched until you
+  apply what was kept.
 - **Keeps it fast and small.** `check` fails the pull request that breaks a performance or build-size budget and
   puts the findings on it as SARIF, GitHub annotations, a job summary or JUnit XML.
 
@@ -121,6 +124,9 @@ optimizer_compare run=<step>            better / same / worse, picture same / ch
         keep it, or optimizer_undo
 optimizer_check                         budgets in CI (exit 1 on a fail)     no Godot
 ```
+
+`optimizer_experiment` (`experiment`) runs this loop for you with repeated runs and statistics instead of one run
+before and one after: see [Experiments](docs/experiments.md).
 
 On the CLI the same steps are `status`, `audit`, `bench --label baseline`, `fix <step>`, `bench --label <step>`,
 `compare <step>`, `undo` and `check`. Around the loop: `doctor` checks the machine and the project before the first
@@ -267,8 +273,8 @@ The plugin and the extension set it from their settings; elsewhere put it in the
 **No MCP?** Every tool is a CLI command with `--json`. [AGENTS.md](AGENTS.md) and [llms.txt](llms.txt) describe the
 loop; [skills/gameoptimizer](skills/gameoptimizer/SKILL.md) is the same as an agent skill. Over MCP the server also
 offers resources (the loop, the skill, the runtime API, `gameoptimizer://explain/{topic}`, and the current project's
-size report and benchmark trend as `gameoptimizer://project/size` and `gameoptimizer://project/trend`) and seven
-prompts: `optimize`, `fix-stutter`, `reduce-vram`, `optimize-for-mobile`, `ci-budget`, `size-diet`, `ci-setup`.
+size report and benchmark trend as `gameoptimizer://project/size` and `gameoptimizer://project/trend`) and eight
+prompts: `optimize`, `fix-stutter`, `reduce-vram`, `optimize-for-mobile`, `ci-budget`, `size-diet`, `ci-setup`, `prove-fixes`.
 
 Measuring needs Godot 4 (4.3 or newer; developed against 4.7.2): pass `godot` or set `GODOT`. A path that does not
 exist or cannot run is an error; it never falls back to another godot on the PATH. The audit, the cost map, `check`
@@ -276,7 +282,7 @@ without measured budgets and every fix work without Godot.
 
 ## Tools
 
-Nineteen tools. Each is also a CLI command (`gameoptimizer <command> --json`); `gameoptimizer tools` prints their
+Twenty tools. Each is also a CLI command (`gameoptimizer <command> --json`); `gameoptimizer tools` prints their
 input schemas.
 
 | Tool | CLI | What it does |
@@ -291,6 +297,7 @@ input schemas.
 | `optimizer_undo` | `undo [id] [project]` | Takes a fix back: the latest entry, or the journal entry `id` (a whole number in the journal; anything else is an error). `--list` shows the journal. Refused when a later fix touched the same files or uses what this one created (undo that one first), or when a file the fix wrote was edited since (`--force` overwrites those edits). A refusal is an error (exit code 2, `isError` over MCP) that says why; nothing is undone. |
 | `optimizer_bench` | `bench` | Runs the game with the probe: percentiles, hitches with position and cause, monitors, draw calls per pass, screenshots, and what bounds the frame at each station. `stations` or `fly`. |
 | `optimizer_compare` | `compare <run>` | Baseline against a run, per metric, per station and per screenshot, and which part of the frame the fix moved. Exit code 1 on a regression. Runs on another GPU, renderer or resolution get the verdict "not comparable" (exit code 1) unless `allow_different_hardware` is set; a report without frame data is refused. |
+| `optimizer_experiment` | `experiment` | The loop with proof: copies the project, applies fixes one at a time (`--fixes`, default the plan), measures each state `--runs` times and keeps a fix only when a metric is significantly better and none is worse (median, Hodges-Lehmann interval, exact Mann-Whitney p, run-to-run noise); the rest is undone on the copy. Returns the evidence per fix and the calls that apply what was kept. `--samples` replays recorded runs without Godot. `--action judge` gives the same verdict for any two groups of runs (exit code 1 on a regression), `--action measure` records a set, `--action status` lists experiments. See [Experiments](docs/experiments.md). |
 | `optimizer_history` | `history` | Every benchmark run, oldest first, with its git commit and the change of p50, p99, draw calls and video memory against the baseline. `--trend` adds, per metric, the slope over the last `--last` runs measured alike, the best and worst run, and the run (and commit) where it jumped. |
 | `optimizer_check` | `check` | The budgets in `gameoptimizer.json`, pass or fail, with a findings baseline and SARIF. Exit code 1 on a fail. See [In CI](#in-ci). |
 | `optimizer_report` | `report` | One Markdown page for a pull request: the audit, the fixes, the runs and the last comparison. `--write` saves `.gameoptimizer/report.md`. `--format html` gives one self-contained page instead (no network requests, light and dark): a sortable findings table, the cost map as a heat map, a sparkline of the runs and the latest screenshots. |
@@ -585,7 +592,10 @@ ground and in the leaves. On a GPU, measure again and keep what wins there.
   container. Nodes with a script or a group move with their chunk. Code that finds moved nodes by path has to change.
 - Occluders are not baked for you (Godot bakes them in the editor); the audit says when they are missing.
 - Visibility distances assume a 75° field of view at 1080p; `pixels` and the tiers' `lod_bias` scale them.
-- These need Godot 4.3+: `bench`, `census`, `import` and the measured budgets of `check`. The shader baker bakes
+- `experiment` measures its states one after the other, not interleaved: keep the machine in a steady state. Its
+  live path needs Godot; `--samples` and `--action judge` work from recorded runs. Load time is not one of its
+  metrics.
+- These need Godot 4.3+: `bench`, `census`, `import`, a live `experiment` and the measured budgets of `check`. The shader baker bakes
   when you export, from an editor that runs the preset's renderer (Direct3D 12 needs a Windows editor, Metal a
   macOS one). GOOrigin moves the world, not the positions your scripts keep: those follow `origin_shifted`.
 - Without a GPU, frame times come from a software renderer and only compare with each other; `bench` then says the

@@ -241,6 +241,18 @@ function ciSetupText({ project: p }) {
 `;
 }
 
+function experimentText({ project: p }) {
+  return `Optimize the Godot 4 project at ${p} with proof: every change is measured several times, and only a change the runs show to be a win is kept. Never keep a fix because it should help.
+
+1. ${call("optimizer_doctor", { project: p })}: Godot, a display and a GPU decide how you measure. With Godot, go on with step 2. Without it, measure elsewhere (a CI job with a GPU), bring the folder .gameoptimizer/experiments/<name>/samples back, and replay it: ${call("optimizer_experiment", { project: p, samples: "<folder of recorded sample sets>" })}.
+2. ${call("optimizer_plan", { project: p })}: the fixes the audit proposes. Then ${call("optimizer_experiment", { project: p })}: it copies the project (the original is not changed), applies the plan's fixes one at a time, measures each state 5 times and keeps a fix only when a metric is significantly better and none is significantly worse; the others are undone on the copy. Structural fixes are tried only when named: ${call("optimizer_experiment", { project: p, fixes: ["instancing", "partition"], name: "structural" })}.
+3. Read the result per step: decision (kept, reverted, skipped), reason, and per metric the change, its confidence interval, p and the run-to-run noise. "no significant change" names the smallest change the runs could have shown: when you expect less than that, measure more (runs up to 50) instead of keeping it on faith. A note that says the runs are too few to be significant means exactly that.
+4. Apply what was kept: the calls in patch.apply, in order, each an optimizer_fix on the project (for example ${call("optimizer_fix", { project: p, fix: "settings" })}). Show the user report.md of the experiment (${call("optimizer_experiment", { project: p, action: "status", name: "experiment", format: "markdown" })}).
+5. A change of your own (a script, a scene, a shader): measure before, change one thing, measure after, and let the same statistics decide: ${call("optimizer_experiment", { project: p, action: "measure", set: "before" })}, then ${call("optimizer_experiment", { project: p, action: "measure", set: "after" })}, then ${call("optimizer_experiment", { project: p, action: "judge" })}. On "regression" or "no significant change" take the change back. In CI the judge command exits 1 on a regression: runs of the main branch as before, runs of the pull request as after.
+6. On a machine without a GPU the frame times come from a software renderer: trust the counts (draw calls, primitives, nodes, memory), which are exact, and treat milliseconds as relative.
+`;
+}
+
 /** The budgets of the size-diet example (a test holds them against optimizer_check's schema). */
 export const SIZE_EXAMPLE = { size_mb_max: 500, size_textures_mb_max: 300, largest_file_mb_max: 50 };
 
@@ -252,6 +264,7 @@ export const PROMPTS = [
   { name: "ci-budget", title: "Performance budgets in CI", description: "Budgets in gameoptimizer.json, a saved baseline so only new problems fail, optimizer_check in CI and SARIF for code scanning.", arguments: [projectArg], text: ciText },
   { name: "size-diet", title: "Shrink the build", description: "The size report, files nothing refers to, duplicates, the texture and audio fixes for the largest items, and size budgets that keep it small.", arguments: [projectArg, { name: "preset", title: "Export preset", description: "Name of the export preset to size (default: the first one)." }], text: sizeDietText },
   { name: "ci-setup", title: "Set up the CI job", description: "A CI job around optimizer_check: the pre-flight, budgets, and its outputs for a pull request: annotations, a job summary, JUnit XML and SARIF.", arguments: [projectArg], text: ciSetupText },
+  { name: "prove-fixes", title: "Keep only proven fixes", description: "The experiment loop: the plan's fixes tried one at a time on a copy, each measured several times and kept only when the runs show a significant win and no regression; the same verdict for a change of your own, and a replay of recorded runs where there is no Godot.", arguments: [projectArg], text: experimentText },
 ];
 
 /** The arguments as strings, checked against the prompt's list: unknown, non-string or missing required ones are refused. */

@@ -104,7 +104,9 @@ on the changed files, 10 per level), `--summary github` appends a Markdown table
 (`optimizer_check {project, junit, annotations, summary}` over MCP). `optimizer_doctor {project}` checks the runner
 first. Size budgets (`size_mb_max`, `size_textures_mb_max`, `size_audio_mb_max`, `largest_file_mb_max`) need no
 Godot: `optimizer_size {project}` gives today's numbers. `regression_percent_max` fails a run that is worse than the
-median of the last `regression_runs` runs measured the same way.
+median of the last `regression_runs` runs measured the same way. To judge a pull request on repeated runs instead
+of one, give the runs of the main branch and of the pull request to
+`optimizer_experiment {project, action: "judge", before, after}`: it exits 1 on a significant regression.
 
 "Export all resources" packs `.json` files, so `gameoptimizer.json` and `gameoptimizer.baseline.json` go into the
 game too (a few KB): add `gameoptimizer*.json` to the export preset's exclude filter.

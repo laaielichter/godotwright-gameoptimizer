@@ -21,6 +21,7 @@ path is an error, never another godot on the PATH).
 - optimizer_undo: take a fix back: the latest journal entry, or id (a positive whole number that is in the journal; invalid and unknown ids are errors). Refused when a later fix touched the same files or uses what this one created (undo that one first), or when a file the fix wrote was edited since (force: true overwrites those edits; it does not skip the first check). A refusal is an error (isError, exit code 2) that says why; nothing is undone.
 - optimizer_bench: run the game in Godot, measure frame times, hitches, draw calls per pass, memory, screenshots, and what bounds the frame per station (gpu, cpu-render, script, physics, vsync, or unknown: headless, software renderer).
 - optimizer_compare: before and after, per metric and per screenshot, with a verdict, and which part of the frame the fix moved. Keep a fix only on "improvement, picture unchanged". Runs on another GPU, renderer or resolution are "not comparable" unless allow_different_hardware is true.
+- optimizer_experiment: the loop with proof. action run (default): copies the project (the original is never changed), applies fixes one at a time (fixes; default the plan without optional and structural steps), measures each state runs times (default 5) and keeps a fix only when a metric is significantly better and none is significantly worse; the rest is undone on the copy. Per metric: median before and after, change, Hodges-Lehmann confidence interval, exact Mann-Whitney p, run-to-run noise, the smallest detectable effect. Returns the decision and evidence per fix and patch.apply, the optimizer_fix calls for what was kept. samples replays a folder of recorded sample sets without Godot. action judge: the same verdict for two groups of runs (before, after: folders, report files, sets or run labels); exit 1 on a regression. action measure: runs into a named set. action status: earlier experiments. confidence (0.95), min_effect (2), max_regression (strict mode), objective. Guide: docs/experiments.md.
 - optimizer_history: every benchmark run, oldest first, with its git commit and the change against the baseline. trend: per metric the slope over the last runs measured alike (last, noise), best and worst run, and the run and commit where it jumped.
 - optimizer_check: audit and last benchmark against budgets from gameoptimizer.json (schema: gameoptimizer.schema.json); exit 1 on a fail. save_baseline/new_only use gameoptimizer.baseline.json (commit it); sarif writes SARIF 2.1.0 with paths from the git root (sarif_root to override); require_measured fails measured budgets without a report. Size budgets (size_mb_max, size_textures_mb_max, size_audio_mb_max, largest_file_mb_max) need no Godot; regression_percent_max compares the run with the median of the last regression_runs comparable runs; a top-level custom object in gameoptimizer.json budgets the game's own Performance monitors. junit writes JUnit XML, annotations returns GitHub workflow commands, summary appends Markdown to a file or (github) the job summary.
 - optimizer_report: one Markdown page for a pull request (audit, fixes, runs, last comparison); write saves .gameoptimizer/report.md. format html: one self-contained page with a sortable findings table, the cost map as a heat map, a sparkline of the runs and screenshots.
@@ -32,13 +33,14 @@ path is an error, never another godot on the PATH).
 - optimizer_demo: write a heavy open-world demo project.
 
 MCP resources: gameoptimizer://guide/loop, gameoptimizer://guide/skill, gameoptimizer://runtime/api, gameoptimizer://explain/{topic} (a topic or a finding id), gameoptimizer://project/size and gameoptimizer://project/trend (the current project's size report and benchmark trend).
-MCP prompts: optimize, fix-stutter, reduce-vram, optimize-for-mobile, ci-budget, size-diet, ci-setup.
+MCP prompts: optimize, fix-stutter, reduce-vram, optimize-for-mobile, ci-budget, size-diet, ci-setup, prove-fixes.
 
 ## Docs
 
 - [README](README.md): what it solves, install per agent, the numbers, CI.
 - [AGENTS.md](AGENTS.md): the loop for agents, repository layout and rules.
 - [Runtime kit](runtime/addons/gameoptimizer/README.md): GOQuality, GOGovernor, GOStreamer (manifest chunks and generator sources), GOOrigin, GOSpawnQueue, GOPrewarm, GOLod, GOWorldPolicy, GOProbe.
+- [Experiments](docs/experiments.md): how a fix is judged on repeated runs, replay from recorded runs, judging your own change.
 - [Skill](skills/gameoptimizer/SKILL.md): the workflow as an agent skill.
 - [Claude Code plugin](plugins/gameoptimizer/README.md): the server, four skills, a subagent and a command.
 - [GEMINI.md](GEMINI.md): the Gemini CLI extension's context.
