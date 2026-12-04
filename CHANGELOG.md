@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+Release pipeline only: this version is published to npm by the release workflow with trusted publishing. No code changes.
+
 ## 0.5.0
 
 ### New tool
