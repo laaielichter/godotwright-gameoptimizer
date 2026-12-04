@@ -159,7 +159,7 @@ gameoptimizer experiment ./game --samples ./recorded   # replay recorded runs, n
 运行记录作为产物的 CI 任务里。通过 MCP，新的提示词 `prove-fixes` 会带着智能体走完这个流程。完整指南（统计方法和
 各种判定）：[docs/experiments.md](../experiments.md)（英文）。
 
-0.4.0 带来了 `size`（构建包有多大，可来自工程或 `.pck`，并有大小预算）、24 条审计规则、`check` 输出的 JUnit XML、
+0.4.0 带来了 `size`（构建包有多大，可来自工程或 `.pck`，并有大小预算）、29 条审计规则、`check` 输出的 JUnit XML、
 GitHub 注解和任务摘要、`history --trend` 与预算 `regression_percent_max`、`plan`、`doctor`、`report --format html`、
 修复 `animation` 以及 `fix textures --fit-display`。0.3.0 带来了每帧瓶颈的判定、`check` 里的预算与 SARIF、`export`、
 `physics` 和 `origin` 三个修复、GOStreamer 的生成器数据源、目标平台（`target`）、Claude Code 插件与 Gemini CLI 扩展。

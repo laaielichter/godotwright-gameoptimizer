@@ -165,6 +165,10 @@ test("check: junit, annotations and summary through the tool and the command lin
     // The summary is refused, so the JUnit file of the same call is not written either.
     refused(() => call("optimizer_check", { project: t.dir, junit: "ci/second.xml", summary: "main.tscn" }), /--summary/);
     assert.ok(!existsSync(join(t.dir, "ci", "second.xml")));
+    // Nor the SARIF file or the baseline of the same call.
+    refused(() => call("optimizer_check", { project: t.dir, sarif: "ci/refused.sarif", save_baseline: true, summary: "main.tscn" }), /--summary/);
+    assert.ok(!existsSync(join(t.dir, "ci", "refused.sarif")));
+    assert.ok(!existsSync(join(t.dir, "gameoptimizer.baseline.json")));
     assert.equal(readFileSync(join(t.dir, "project.godot"), "utf8"), before);
     assert.equal(readFileSync(join(t.dir, "data/levels.xml"), "utf8"), "<levels/>");
     // "github" is the file GitHub Actions names.
@@ -338,6 +342,10 @@ test("check: regression_percent_max judges the newest run against the median of 
     assert.deepEqual(r.budgets[0].against, ["now"]);
     r = call("optimizer_check", { project: t.dir, budgets, run: "n2" });
     assert.deepEqual([r.budgets[0].run, r.budgets[0].against], ["n2", ["baseline", "n1"]]);
+    // run as a .json file (its description says "a label or a .json file") judges that same run.
+    const slowFile = join(t.dir, ".gameoptimizer", "bench", "slow.json");
+    r = call("optimizer_check", { project: t.dir, budgets, run: slowFile });
+    assert.deepEqual([r.budgets[0].run, r.budgets[0].value, r.passed], ["slow", 30, false]);
     refused(() => call("optimizer_check", { project: t.dir, budgets, regression_runs: 0 }), /--regression-runs must be a whole number from 1 to 50/);
     // The pure function, on runs in memory.
     const runs = benchRuns(new Project(t.dir));

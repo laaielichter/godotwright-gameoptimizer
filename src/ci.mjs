@@ -166,17 +166,10 @@ export function summaryMarkdown(result, findings, { top = 15 } = {}) {
 
 const isJunit = (text) => /<testsuites?[\s>]/.test(text);
 
-/**
- * Writes the CI outputs a check asked for and returns what to add to its result: junit_file, annotations
- * ({lines, shown, total}; the command line prints the lines) and summary_file. The paths are relative to the
- * current folder; a file of the Godot project is never replaced (the JUnit file replaces only JUnit XML, the summary
- * is appended).
- */
-export function ciOutputs(result, findings, { junit, annotate, summary, prefix = "", env = process.env } = {}) {
-  const out = {};
+/** The JUnit and summary files a check asked for, checked and resolved: {junitFile, summaryFile} (null when not asked). */
+export function ciTargets({ junit, summary, env = process.env } = {}) {
   let junitFile = null;
   let summaryFile = null;
-  // Both paths are checked before either file is written.
   if (junit !== undefined) junitFile = outputFile(junit, "junit", { looksOwn: isJunit });
   if (summary !== undefined) {
     if (typeof summary !== "string" || !summary.trim()) throw new OptimizerError(`--summary must be a file path or "github", got ${JSON.stringify(summary)}.`);
@@ -186,6 +179,19 @@ export function ciOutputs(result, findings, { junit, annotate, summary, prefix =
       summaryFile = outputFile(target, "summary");
     } else summaryFile = outputFile(summary, "summary");
   }
+  return { junitFile, summaryFile };
+}
+
+/**
+ * Writes the CI outputs a check asked for and returns what to add to its result: junit_file, annotations
+ * ({lines, shown, total}; the command line prints the lines) and summary_file. The paths are relative to the
+ * current folder; a file of the Godot project is never replaced (the JUnit file replaces only JUnit XML, the summary
+ * is appended).
+ */
+export function ciOutputs(result, findings, { junit, annotate, summary, prefix = "", env = process.env, targets } = {}) {
+  const out = {};
+  // Both paths are checked before either file is written (check.mjs checks them before anything else is written).
+  const { junitFile, summaryFile } = targets ?? ciTargets({ junit, summary, env });
   if (junitFile) {
     mkdirSync(dirname(junitFile), { recursive: true });
     writeFileSync(junitFile, junitXml(result, findings));

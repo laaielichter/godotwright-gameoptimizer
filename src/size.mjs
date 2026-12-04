@@ -147,12 +147,15 @@ function hashFiles(project, files) {
   return h.digest("hex");
 }
 
-/** Groups of items with the same content: only items that share a byte count are hashed. */
+/** Groups of items with the same content: only items whose hashed files share a byte count are hashed. The .import
+ * file is left out of that count: its size depends on the length of the file's name, not on the content. */
 function duplicates(project, items) {
   const bySize = new Map();
   for (const it of items) {
     if (it.bytes <= 0) continue;
-    const k = `${it.basis === "imported"}|${it.bytes}`;
+    const content = it.hashOf.reduce((a, f) => a + fileSize(project, f), 0);
+    if (content <= 0) continue;
+    const k = `${it.basis === "imported"}|${content}`;
     if (!bySize.has(k)) bySize.set(k, []);
     bySize.get(k).push(it);
   }
@@ -168,7 +171,10 @@ function duplicates(project, items) {
   }
   return [...groups.entries()]
     .filter(([, list]) => list.length > 1)
-    .map(([hash, list]) => ({ hash, bytes: list[0].bytes, files: list.map((x) => x.file).sort(), wasted_bytes: list[0].bytes * (list.length - 1) }))
+    .map(([hash, list]) => {
+      const bytes = Math.min(...list.map((x) => x.bytes));
+      return { hash, bytes, files: list.map((x) => x.file).sort(), wasted_bytes: bytes * (list.length - 1) };
+    })
     .sort((a, b) => b.wasted_bytes - a.wasted_bytes || a.files[0].localeCompare(b.files[0]));
 }
 
@@ -366,9 +372,14 @@ export function packReport(file, { limit = 20, offset = 0 } = {}) {
   // An imported artefact is named <source file>-<md5 of the source's res:// path>.<ext>: the .import files of the
   // pack give the sources, so each artefact is counted in its source's folder.
   const sources = new Map();
-  for (const f of live) if (f.path.endsWith(".import")) sources.set(md5(`res://${f.path.slice(0, -7)}`), f.path.slice(0, -7));
+  // A converted scene or resource (export-<md5>-<name>.scn under .godot/exported) has a <source>.remap instead.
+  for (const f of live) {
+    for (const ext of [".import", ".remap"]) {
+      if (f.path.endsWith(ext)) sources.set(md5(`res://${f.path.slice(0, -ext.length)}`), f.path.slice(0, -ext.length));
+    }
+  }
   const items = live.map((f) => {
-    const hash = ARTEFACT.test(f.path) ? /-([0-9a-f]{32})\./.exec(f.path)?.[1] : null;
+    const hash = ARTEFACT.test(f.path) ? /-([0-9a-f]{32})[.-]/.exec(f.path)?.[1] : null;
     const source = hash ? sources.get(hash) : null;
     return { file: f.path, type: typeOf(source ?? f.path), bytes: f.bytes, folder: topFolder(source ?? f.path), ...(source ? { source } : {}), md5: f.md5, ...(f.encrypted ? { encrypted: true } : {}) };
   });

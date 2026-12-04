@@ -1,7 +1,7 @@
 // Runs over time: the git commit a run was measured at, the trend of every metric over the last runs, and the
 // regression of a run against the median of the comparable runs before it. Pure functions over the list of runs
 // that tools/history.mjs reads (benchRuns), so nothing here touches the bench folder itself.
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
 // ---- git, without running git -----------------------------------------------------------------------------------
@@ -194,8 +194,17 @@ export function trend(runs, { last = 10, noise = 5 } = {}) {
  */
 export function regression(runs, { run, count = 5 } = {}) {
   const readable = runs.filter((r) => r.report);
-  const target = run ? readable.find((r) => r.label === run) : readable[readable.length - 1];
-  if (!target) return { skip: run ? `no readable benchmark run "${run}"` : "no benchmark report: run optimizer_bench first" };
+  // `run` is a label or a .json file, as everywhere else: the file of one of the project's runs is that run.
+  const real = (f) => {
+    try {
+      return realpathSync(f);
+    } catch {
+      return resolve(f);
+    }
+  };
+  const byFile = run && /\.json$/i.test(run) ? real(run) : null;
+  const target = run ? readable.find((r) => r.label === run) ?? (byFile ? readable.find((r) => real(r.file) === byFile || `${r.label}.json` === run) : undefined) : readable[readable.length - 1];
+  if (!target) return { skip: run ? `no readable benchmark run "${run}"${byFile ? " among the project's runs (.gameoptimizer/bench): a report from elsewhere has no runs before it to compare with" : ""}` : "no benchmark report: run optimizer_bench first" };
   if (!(target.report.frames > 0)) return { skip: `the run ${target.label} measured no frames` };
   const key = setupKey(target.report);
   const before = readable.slice(0, readable.indexOf(target)).filter((r) => setupKey(r.report) === key && r.report.frames > 0).slice(-count);

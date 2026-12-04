@@ -22,7 +22,13 @@ const inputSchema = {
 };
 
 const SOFTWARE = /llvmpipe|lavapipe|swiftshader|softpipe/i;
-const quote = (v) => (/^[\w@%+=:,./-]+$/.test(v) ? v : JSON.stringify(v));
+// A word for the shell the fix is pasted into, in single quotes: double quotes still expand $(...) and backticks.
+// PowerShell (Windows) doubles a quote inside single quotes; a POSIX shell closes, escapes and reopens.
+export const quote = (v, platform = process.platform) => {
+  const s = String(v);
+  if (/^[\w@%+=:,./-]+$/.test(s)) return s;
+  return platform === "win32" ? `'${s.replace(/'/g, "''")}'` : `'${s.replace(/'/g, `'\\''`)}'`;
+};
 const onPath = (name, env) => String(env.PATH ?? "").split(delimiter).filter(Boolean).some((d) => existsSync(join(d, name)));
 const minor = (v) => {
   const m = /^(\d+)\.(\d+)/.exec(v ?? "");

@@ -14,7 +14,9 @@ Only the latest release is supported.
   `import` run Godot on the project, which runs the project's own scripts: treat projects from people you do not trust
   like any other code you run.
 - Fixes write only inside the project, show the change first with `dry_run`, and go through a journal, so
-  `optimizer_undo` puts every byte back. `optimizer_check` with `sarif` and `report --write` write the file you name.
+  `optimizer_undo` puts every byte back. `optimizer_check` writes the files you name with `sarif` and `junit`, and
+  appends to the file you name with `summary` (a file of the Godot project is never replaced). `report --write`
+  writes `.gameoptimizer/report.md` (or `report.html` with `--format html`) in the project.
 - Nothing leaves your machine: the server makes no network requests.
 
 ## How releases are made
