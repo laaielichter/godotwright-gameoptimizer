@@ -1,9 +1,69 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+Build size without Godot, 24 new audit rules, CI outputs, a run trend, an HTML report, and a hardening pass over
+the fixes, the parsers and the MCP server.
+
+### New tools
+
+- `optimizer_size` (`size`): what your build weighs by type and folder, the largest files, the same content shipped
+  twice and shipped files nothing refers to, from the project (per export preset) or from an exported `.pck`. Each
+  large item names the call that shrinks it. No Godot needed.
+- `optimizer_doctor` (`doctor`): checks the machine and the project before you start (Node, Godot and its version,
+  display and GPU, runtime kit, import cache, export presets, write access), each with the command that fixes it.
+- `optimizer_plan` (`plan`): the audit's plan as a task list with the exact call, expected effect, risk and measure
+  step per fix; `--format markdown` gives a checklist for a pull request.
+
+### Agents and CI
+
+- Size budgets in `gameoptimizer.json` (`size_mb_max`, `size_textures_mb_max`, `size_audio_mb_max`,
+  `largest_file_mb_max`) make `check` fail when the build grows, naming the largest files.
+- `check` writes JUnit XML (`junit`), GitHub annotations (`annotations`) and a Markdown job summary (`summary`).
+- Benchmark runs record their git commit. `history --trend` shows the slope per metric and the run where it jumped;
+  the budget `regression_percent_max` fails a run that is worse than the median of earlier comparable runs.
+- `report --format html`: one self-contained page with a sortable findings table, the cost map as a heat map,
+  sparklines of the runs and screenshots.
+- Your game's own `Performance` custom monitors appear in bench reports and comparisons and can have budgets
+  (`custom` in `gameoptimizer.json`).
+- New MCP prompts `size-diet` and `ci-setup`, and resources for the size report and the trend.
+
+### New rules and fixes
+
+- 2D textures drawn at half their pixel size or less, with the video memory a cap would save
+  (`textures/oversized-for-display`); `fix textures --fit-display` caps the ones only stretched TextureRects draw.
+- New fix `animation`: turns the import's animation optimizer back on for animated models (`--compress` also
+  compresses them).
+- Per-frame script rules: `queue_redraw()` every frame, a RichTextLabel rebuilt every frame, untyped arithmetic in
+  hot loops, a scene instantiated every frame without a pool.
+- Physics: contact monitoring on many rigid bodies, concave shapes on moving bodies.
+- Particles: visibility boxes the particles leave, areas too large to cull, heavy CPUParticles.
+- Fonts: large preloads, many sizes or large Label3D text without MSDF, oversampling, huge fonts at startup.
+- UI: deep container nesting, many wrapping labels, clipping groups over large subtrees, stacked full-screen
+  translucent layers.
+- Settings: input accumulation off, low processor mode for applications, over 120 physics ticks, no frame cap on
+  mobile.
+- Target `web`: download size, files too large for a browser, uncompressed audio, threads that need cross-origin
+  isolation, missing texture formats.
 
 ### Fixed
 
+- Unknown tool inputs are refused with a "did you mean" hint instead of being ignored: a misspelt `dryRun` used to
+  write files.
+- A fix that fails while writing puts every file back and leaves no journal entry.
+- Fixes no longer write through a symbolic link that leads outside the project, and a dry run refuses a scene
+  outside the project as the real run does.
+- Script rules stay fast on very long lines (a 200 KB line reads in under a second).
+- Scripts in `tools/`, `test/` and `qa/` are audited; test suites, editor scripts and addons are skipped and counted
+  in `skipped`. The audit reports `truncated` and `unreadable` files instead of passing over them.
+- `compare`, `history` and `report` handle damaged reports without crashing. `compare` says "not comparable" for
+  runs on different hardware (`allow_different_hardware` overrides) and refuses reports without frame data.
+- Numeric inputs enforce their ranges and whole numbers; hexadecimal is rejected.
+- `check` no longer overwrites project files or foreign files with SARIF or the baseline.
+- Files with a UTF-8 byte order mark are read correctly; an empty or binary `project.godot` is an error.
+- A lambda only stored or connected in `_process` is no longer flagged as per-frame work.
+- MCP: descriptions under 1000 characters, shorter text for large answers, paged cost map cells (`limit`,
+  `offset`), answers of cancelled calls dropped, stable error codes.
 - `textures --limit` (and `limit` over MCP) must be a whole number of at least 1. Before, `--limit -1` quietly left
   out the smallest texture and `--limit 2.5` was cut to 2. Thanks to @Beehtrix! (#34, #37)
 - `demo` (and `optimizer_demo` over MCP) refuses counts, a map size and a texture size it cannot write: `--trees`,

@@ -108,7 +108,10 @@ export function fixPartition(project, tx, { scene, cellSize, loadRadius, farRadi
   const flat = world.flatten(scene);
   const text = tx.writes.get(scene) ?? project.text(scene);
   const file = new ResourceFile(text);
-  const { containers, children } = findContainers(file, minChildren, nodes);
+  const { containers, children, byPath } = findContainers(file, minChildren, nodes);
+  // A container that was asked for by name and is not in the scene is a mistake in the call, not "nothing to do".
+  const missing = (nodes ?? []).filter((p) => !byPath.has(p));
+  if (missing.length) return { partitioned: 0, error: `node not found: ${missing.join(", ")} (in ${scene}). Pass node paths from the scene root, such as ${[...children.keys()].filter((p) => p !== ".").slice(0, 3).join(", ") || "World/Trees"}.` };
   if (containers.length === 0) return { partitioned: 0, message: `No container to partition: no plain Node3D with ${minChildren} or more children in ${scene}.` };
   // What refers to nodes by path: those nodes stay. A NodePath that names a child in any of its segments (a unique
   // name too: %Name) keeps that child.

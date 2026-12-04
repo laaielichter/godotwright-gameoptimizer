@@ -3,6 +3,7 @@
 // Every property, default, enum value and method here was checked against the Godot 4.7 class reference and the
 // engine source from 4.3-stable to master.
 import { scanScript, hotFunctions, HOT_FUNCS } from "../godot/gdscript.mjs";
+import { gameScripts, MAX_SCRIPTS } from "./scripts.mjs";
 import { applyIgnores } from "../config.mjs";
 
 const fmt = (n) => (n >= 1e4 ? Math.round(n / 1e3) + "k" : String(n));
@@ -262,11 +263,12 @@ function sceneFindings(world, scene) {
 const BAKE = /(?<![\w])bake_navigation_(mesh|polygon)\s*\(|\bNavigationServer[23]D\.(bake_from_source_geometry_data(_async)?|parse_source_geometry_data|region_bake_navigation_mesh)\s*\(/;
 const MAIN_THREAD = /(?<![\w])bake_navigation_(mesh|polygon)\s*\(\s*false\s*\)|\bNavigationServer[23]D\.(bake_from_source_geometry_data|region_bake_navigation_mesh)\s*\(/;
 
-function scriptFindings(project, { maxFiles = 4000 } = {}) {
+function scriptFindings(project) {
   const out = [];
   const perFrame = [];
   const mainThread = [];
-  const files = project.ext(".gd").filter((f) => !/(^|\/)(addons|tests?|qa|tools|gut|gdunit4?)\//.test(f)).slice(0, maxFiles);
+  // The same scripts the script rules read (the audit reports what they leave out and why).
+  const { files } = gameScripts(project);
   for (const f of files) {
     const text = project.text(f);
     if (!text || !/bake_navigation_|NavigationServer[23]D\.(bake|parse|region_bake)/.test(text)) continue;
@@ -354,7 +356,6 @@ const MOVING = new Set(["RigidBody3D", "RigidBody2D", "PhysicalBone2D", "Vehicle
 // Bodies whose position the physics step (or move_and_slide in _physics_process) sets: what a camera may follow.
 const BODIES = new Set(["CharacterBody3D", "CharacterBody2D", "RigidBody3D", "RigidBody2D", "VehicleBody3D"]);
 const CAMERAS = new Set(["Camera3D", "Camera2D"]);
-const SKIP_SCRIPTS = /(^|\/)(addons|tests?|qa|tools|gut|gdunit4?)\//;
 const PHYSICS_ROOTS = ["_physics_process", "_integrate_forces"];
 
 // Code that moves a node: the calls and the transform writes of CharacterBody, RigidBody, Node2D, Node3D and their
@@ -379,8 +380,8 @@ function reachFrom(scan, roots) {
 }
 
 /** The project's scripts with their native base class, through class_name and extends "res://..." chains. */
-function scriptIndex(project, { maxFiles = 4000 } = {}) {
-  const files = project.ext(".gd").slice(0, maxFiles * 2);
+function scriptIndex(project, { maxFiles = MAX_SCRIPTS } = {}) {
+  const files = project.ext(".gd").slice(0, maxFiles * 2); // class_name lookups read addons too
   const head = new Map(); // file → {extends, className}
   const byClass = new Map();
   for (const f of files) {
@@ -408,7 +409,7 @@ function scriptIndex(project, { maxFiles = 4000 } = {}) {
   };
   /** The native class a type name stands for: a class_name resolves to its script's base. */
   const nativeOf = (type) => (type && byClass.has(type) ? baseOf(byClass.get(type)) : type);
-  return { files: files.filter((f) => !SKIP_SCRIPTS.test(f)).slice(0, maxFiles), baseOf, nativeOf };
+  return { files: gameScripts(project).files, baseOf, nativeOf };
 }
 
 /** var declarations of a script: name → {type, init, exported}, the type from `: Type` or a trailing `as Type`. */

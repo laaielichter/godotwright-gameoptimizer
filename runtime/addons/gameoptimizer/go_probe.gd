@@ -68,6 +68,8 @@ var _positions: PackedVector3Array = PackedVector3Array()
 var _loading: PackedInt32Array = PackedInt32Array()
 var _compiles: PackedInt32Array = PackedInt32Array()
 var _monitors: Dictionary = {}
+var _custom: Dictionary = {} # name of a custom monitor of the game -> {sum, max, n}
+var _station_custom: Dictionary = {} # the same over the frames of the station being measured
 var _path_lengths: PackedFloat32Array = PackedFloat32Array()
 var _path_total: float = 0.0
 var _station: int = 0
@@ -470,6 +472,26 @@ func _monitor(key: String, value: float) -> void:
 	_accumulate(_monitors, key, value)
 
 
+## The game's own monitors (Performance.add_custom_monitor), read once per measured frame. Only numbers are kept.
+func _sample_custom() -> void:
+	for id: StringName in Performance.get_custom_monitor_names():
+		if not Performance.has_custom_monitor(id):
+			continue
+		var value: Variant = Performance.get_custom_monitor(id)
+		if value is int or value is float:
+			_accumulate(_custom, String(id), float(value))
+			_accumulate(_station_custom, String(id), float(value))
+
+
+## Average and highest value of every custom monitor in `source`.
+func _custom_report(source: Dictionary) -> Dictionary:
+	var out := {}
+	for key: String in source:
+		var entry: Dictionary = source[key]
+		out[key] = {"avg": snappedf(float(entry["sum"]) / float(entry["n"]), 0.01), "max": snappedf(float(entry["max"]), 0.01)}
+	return out
+
+
 func _accumulate(target: Dictionary, key: String, value: float) -> void:
 	var entry: Variant = target.get(key)
 	if entry == null:
@@ -515,6 +537,7 @@ func _record(frame_ms: float) -> void:
 	_compiles.append(compiles - _last_compiles)
 	_last_compiles = compiles
 	_sample_monitors()
+	_sample_custom()
 
 
 func _process(_delta: float) -> void:
@@ -604,6 +627,7 @@ func _step(now: int, frame_ms: float) -> void:
 			for key: String in TIMING_KEYS:
 				(_station_timing[key] as Array).clear()
 			_station_passes.clear()
+			_station_custom.clear()
 			_last_compiles = _compile_count()
 			_phase = Phase.STATION_SAMPLE
 		Phase.STATION_SAMPLE:
@@ -641,6 +665,7 @@ func _end_station() -> void:
 		"primitives": snappedf(_station_prims / maxf(_station_ms.size(), 1.0), 0.1),
 		"timing": _medians(_station_timing),
 		"passes": _station_pass_averages(maxi(_station_ms.size(), 1)),
+		"custom": _custom_report(_station_custom),
 		# Where the camera was in the world on the last measured frame: the station's pos, also across origin shifts.
 		"camera_pos": _vec(_positions[_positions.size() - 1]) if not _positions.is_empty() else _vec(_stations[_station]["pos"]),
 	}
@@ -803,6 +828,7 @@ func _finish() -> void:
 		"hitches": hitches,
 		"pipeline_compiles": compiles_total,
 		"monitors": monitors,
+		"custom_monitors": _custom_report(_custom),
 		"stations": _station_reports,
 		"streamers": streamers,
 		"origin": origin,

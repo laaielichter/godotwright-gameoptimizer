@@ -1,13 +1,33 @@
 // A Godot project on disk: its files, settings and import files.
 import { readFileSync, readdirSync, existsSync, statSync, realpathSync } from "node:fs";
-import { join, resolve, relative, dirname, extname, isAbsolute, posix } from "node:path";
+import { join, resolve, relative, dirname, basename, extname, isAbsolute, posix } from "node:path";
 import { parseSections, writeSections, makeSection } from "./godot/tscn.mjs";
 import { parseVariant } from "./godot/variant.mjs";
 
 export class OptimizerError extends Error {
-  constructor(message, hint) {
+  /** `code`: a stable word for what went wrong, for callers that branch on it (MCP error results carry it). */
+  constructor(message, hint, code) {
     super(message);
     this.hint = hint;
+    if (code) this.code = code;
+  }
+}
+
+/** Text without a UTF-8 byte order mark: Godot reads files that start with one, so a header after it still counts. */
+export const stripBom = (text) => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+
+/** The real path of p (symbolic links resolved), also when p or its last folders do not exist yet. */
+export function realOf(p) {
+  const rest = [];
+  for (let base = resolve(p); ; ) {
+    try {
+      return join(realpathSync(base), ...rest);
+    } catch {
+      const up = dirname(base);
+      if (up === base) return resolve(p);
+      rest.unshift(basename(base));
+      base = up;
+    }
   }
 }
 
@@ -20,7 +40,7 @@ export function findProjectRoot(start = ".") {
     if (up === dir) break;
     dir = up;
   }
-  throw new OptimizerError(`No project.godot found in ${resolve(start)} or above it.`, "Pass the folder that holds project.godot as `project`.");
+  throw new OptimizerError(`No project.godot found in ${resolve(start)} or above it.`, "Pass the folder that holds project.godot as `project`.", "no_project");
 }
 
 // Folders that are not part of the game whatever their name: Godot's import cache and tools' folders. Hidden names
@@ -37,7 +57,13 @@ export class Project {
    */
   constructor(root, { allowGodot3 = false } = {}) {
     this.root = findProjectRoot(root);
-    this.settingsText = readFileSync(join(this.root, "project.godot"), "utf8");
+    const settingsBytes = readFileSync(join(this.root, "project.godot"));
+    this.settingsText = stripBom(settingsBytes.toString("utf8"));
+    // An empty or binary project.godot has no settings to read: every rule would see engine defaults and the
+    // audit would report a clean project. (project.binary is what an exported game carries, not a project folder.)
+    const projectFile = join(this.root, "project.godot");
+    if (!this.settingsText.trim()) throw new OptimizerError(`${projectFile} is empty: there is no project to read. Nothing was read or written.`, "Open the folder in the Godot editor once (it writes project.godot), or pass the folder of the real project.");
+    if (settingsBytes.includes(0)) throw new OptimizerError(`${projectFile} is not a text file (it holds binary data): the optimizer reads Godot 4's text project.godot. Nothing was read or written.`, "A project.binary or an encrypted project cannot be audited: pass the source project's folder.");
     this.settingsSections = parseSections(this.settingsText, { ini: true });
     const version = this.settingsSections.find((s) => s.tag === "")?.get("config_version");
     this.configVersion = typeof version === "number" ? version : null;
@@ -128,6 +154,21 @@ export class Project {
     }
     return rel;
   }
+  /**
+   * relInside, and the file's real place on disk is inside the project too: a folder in the project that is a
+   * symbolic link to somewhere else is read (as the editor reads it) but never written through, so no fix changes
+   * files outside the project root. An OptimizerError names the path and where it really leads.
+   */
+  relInsideReal(absOrRes) {
+    const rel = this.relInside(absOrRes);
+    const root = realOf(this.root);
+    const target = realOf(this.abs(rel));
+    const back = relative(root, target);
+    if (!back || back === ".." || back.startsWith("../") || back.startsWith("..\\") || isAbsolute(back)) {
+      throw new OptimizerError(`"${rel}" leads outside the project through a symbolic link (to ${target}): nothing was written.`, "Fixes only write files that really are inside the project folder. Copy the linked folder into the project, or run the fix on the project the files belong to.");
+    }
+    return rel;
+  }
   exists(resPath) {
     return existsSync(this.abs(resPath));
   }
@@ -136,7 +177,7 @@ export class Project {
     if (!this._text.has(k)) {
       let t = null;
       try {
-        t = readFileSync(this.abs(k), "utf8");
+        t = stripBom(readFileSync(this.abs(k), "utf8"));
       } catch {
         /* missing */
       }

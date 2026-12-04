@@ -426,7 +426,7 @@ test("script/image-pixel-loop: get_pixel/set_pixel in nested loops, any function
   quiet(good, "script/image-pixel-loop", "a 16x16 icon, one row, a single pixel, a comment");
 });
 
-test("new script rules skip test folders, GUT suites, editor plugins and editor-only blocks", () => {
+test("new script rules skip GUT and gdUnit suites, editor plugins and editor-only blocks (by what the script extends, not by its folder)", () => {
   const body = [
     "",
     "func _process(_delta: float) -> void:",
@@ -440,7 +440,7 @@ test("new script rules skip test folders, GUT suites, editor plugins and editor-
     "\tpass",
   ];
   const ids = scripts({
-    "test/test_frame.gd": gd("extends Node", ...body),
+    "test/test_frame.gd": gd("extends GdUnitTestSuite", ...body),
     "game/frame_suite.gd": gd("extends GutTest", ...body),
     "game/frame_plugin.gd": gd("@tool", "extends EditorPlugin", ...body),
     "game/editor_only.gd": gd(
@@ -454,6 +454,11 @@ test("new script rules skip test folders, GUT suites, editor plugins and editor-
     ),
   });
   for (const id of NEW_IDS) quiet(ids, id, "tests, tools and editor code are not the game's frame");
+  // A folder called test/, tools/ or qa/ holds game code as often as not: a plain script there is read.
+  const game = scripts({ "tools/frame.gd": gd("extends Node", ...body), "qa/frame.gd": gd("extends Node", ...body), "tests/frame.gd": gd("extends Node", ...body) });
+  for (const id of ["script/gpu-readback-every-frame", "script/file-io-every-frame", "script/timer-every-frame"]) {
+    assert.deepEqual(new Set(game.get(id)?.evidence.map((e) => e.file)), new Set(["tools/frame.gd", "qa/frame.gd", "tests/frame.gd"]), id);
+  }
 });
 
 test("the new script rules reach optimizer_audit and optimizer_explain, and the old ones stay", () => {

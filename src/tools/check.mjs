@@ -11,6 +11,10 @@ import { loadReport } from "../bench.mjs";
 import { loadConfig, checkBudgets, budgetSchema, gitRoot, BUDGETS, TARGETS, BASELINE_FILE, LEGACY_BASELINE_FILE } from "../config.mjs";
 import { toSarif, findingKey } from "../sarif.mjs";
 import { VERSION } from "../version.mjs";
+import { SIZE_BUDGETS, EXTRA_BUDGETS, sizeBudget, sizeOffenders, extraRows } from "../budgets-extra.mjs";
+import { ciOutputs } from "../ci.mjs";
+import { intInput } from "../inputs.mjs";
+import { benchRuns } from "./history.mjs";
 
 const stateDir = (project) => join(project.root, ".gameoptimizer");
 const round = (v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v);
@@ -29,6 +33,8 @@ const STATIC = {
   view_triangles_max: (a) => maxOf(a.scenes.map((s) => s.costmap?.totals?.viewTrianglesMax)) ?? skip("no 3D scene with a cost map was audited"),
   view_draws_max: (a) => maxOf(a.scenes.map((s) => s.costmap?.totals?.viewDrawsMax)) ?? skip("no 3D scene with a cost map was audited"),
   scene_nodes_max: (a, n, ctx) => ctx.sceneNodes() ?? skip("no scene was audited"),
+  // The build's size (optimizer_size): what the first export preset packs.
+  ...Object.fromEntries(SIZE_BUDGETS.map((k) => [k, (a, n, ctx) => sizeBudget(ctx.project, k)])),
 };
 
 // Measured budgets read a benchmark report. The dummy renderer of a headless run reports 0 draw calls and 0 video
@@ -67,7 +73,8 @@ function inputBudgets(v) {
       for (const part of s.split(",").filter((x) => x.trim())) {
         const m = /^\s*([A-Za-z0-9_]+)\s*=\s*(\S+)\s*$/.exec(part);
         if (!m) throw new OptimizerError(`budgets: cannot read "${part}".`, "Write --budgets high_max=0,score_min=80 or a JSON object.");
-        const n = Number(m[2]);
+        // Decimal numbers only: Number("0x10") is 16, and a budget of 16 is not what was written.
+        const n = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(m[2]) ? Number(m[2]) : NaN;
         obj[m[1]] = m[2] === "null" ? null : Number.isNaN(n) ? m[2] : n; // a word stays a word, so the error shows it
       }
     }
@@ -120,6 +127,37 @@ function chosenBaseline(project, v) {
   if (existsSync(file) && statSync(file).isDirectory()) throw new OptimizerError(`baseline_file ${file} is a folder.`, `Name the file, such as ${BASELINE_FILE}.`);
   return file;
 }
+
+// Files of a Godot project: check never writes its SARIF or its baseline over one, whatever it holds.
+const GODOT_FILE = /(?:^|[\\/])(?:project\.godot|export_presets\.cfg|override\.cfg)$|\.(?:godot|tscn|scn|tres|res|gd|gdshader|gdshaderinc|gdextension|cs|import|uid|cfg|pck|png|jpe?g|webp|svg|exr|hdr|glb|gltf|obj|fbx|wav|ogg|mp3|ttf|otf)$/i;
+
+/**
+ * Refuses an output path that would destroy something: a Godot project file by its name, a folder, or an existing
+ * file that is not what check itself writes there (`ours` judges its JSON). An empty file may be replaced.
+ */
+function safeOutput(file, input, kind, ours) {
+  if (GODOT_FILE.test(file)) throw new OptimizerError(`${input} ${file} is a Godot project file by its name: check does not write its ${kind} there. Nothing was written.`, `Give a .json${kind === "SARIF report" ? " or .sarif" : ""} file.`);
+  let text;
+  try {
+    text = readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+  } catch (e) {
+    if (e.code === "ENOENT") return;
+    if (e.code === "EISDIR") throw new OptimizerError(`${input} ${file} is a folder.`, "Name the file.");
+    throw e;
+  }
+  if (!text.trim()) return;
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    /* not JSON: not ours */
+  }
+  if (data === null || typeof data !== "object" || !ours(data)) {
+    throw new OptimizerError(`${input} ${file} exists and is not a ${kind} written by this tool: it is not overwritten. Nothing was written.`, "Give another file name, or delete the file first if it really may go.");
+  }
+}
+const isSarif = (d) => typeof d.version === "string" && Array.isArray(d.runs);
+const isBaseline = (d) => Array.isArray(d.findings) && (d.tool === undefined || d.tool === "godotwright-gameoptimizer");
 
 /** The baseline to read: the chosen file, else gameoptimizer.baseline.json, else the old .gameoptimizer/audit-baseline.json. */
 function baselineToRead(project, chosen) {
@@ -184,12 +222,17 @@ export function check(a = {}) {
   for (const k of Object.keys(budgets)) if (budgets[k] === null) delete budgets[k];
   const chosen = chosenBaseline(project, a.baseline_file);
   const sarif = a.sarif ? sarifBase(project, a.sarif_root) : null;
+  // Both outputs are checked before the audit runs and before either is written.
+  if (sarif) safeOutput(resolve(a.sarif), "sarif", "SARIF report", isSarif);
+  if (a.save_baseline) safeOutput(chosen ?? join(project.root, BASELINE_FILE), "baseline_file", "findings baseline", isBaseline);
   const baseline = a.new_only ? readBaseline(baselineToRead(project, chosen)) : null;
 
   const r = audit(project, { target: a.target });
   const fresh = baseline ? r.findings.filter((f) => !baseline.keys.has(findingKey(f))) : null;
   const counts = countOf(fresh ?? r.findings);
+  const regressionRuns = intInput(a.regression_runs, "regression_runs", { min: 1, max: 50, dflt: 5 });
   const ctx = {
+    project,
     sceneNodes() {
       // Every scene the audit looked at, also the ones without 3D content that its scene reports leave out.
       const nodes = new Map(r.scenes.map((s) => [s.scene, s.summary.nodes]));
@@ -199,7 +242,7 @@ export function check(a = {}) {
     },
   };
 
-  const names = Object.keys(BUDGETS).filter((k) => k in budgets);
+  const names = Object.keys(BUDGETS).filter((k) => k in budgets && !EXTRA_BUDGETS.has(k));
   const measured = names.some((k) => k in MEASURED);
   const report = measured ? pickReport(project, a.run) : null;
   const rows = names.map((name) => {
@@ -215,8 +258,10 @@ export function check(a = {}) {
     if (value instanceof Skip) return unjudged(value.reason);
     if (typeof value !== "number") return unjudged(report && name in MEASURED ? `the report ${basename(report.file)} has no value for it` : "the audit has no value for it");
     const passed = name.endsWith("_min") ? value >= limit : value <= limit;
-    return { budget: name, value: round(value), limit, passed };
+    return { budget: name, value: round(value), limit, passed, ...(passed ? {} : sizeOffenders(project, name)) };
   });
+  // The regression against the runs before, and the game's own monitors (the `custom` key of gameoptimizer.json).
+  rows.push(...extraRows({ budgets, custom: config.custom, runs: () => benchRuns(project), pick: () => report ?? pickReport(project, a.run), run: a.run, count: regressionRuns, requireMeasured: a.require_measured }));
 
   const out = {
     passed: !rows.some((x) => x.passed === false),
@@ -240,6 +285,8 @@ export function check(a = {}) {
   }
   if (a.save_baseline) out.baseline_file = writeBaseline(chosen ?? join(project.root, BASELINE_FILE), r.findings);
   if (!rows.length) out.note = 'No budgets set: add "budgets" to gameoptimizer.json or pass budgets.';
+  // CI outputs: JUnit XML, GitHub annotations and a Markdown summary, of the findings that count (the new ones with new_only).
+  if (a.junit !== undefined || a.annotations || a.summary !== undefined) Object.assign(out, ciOutputs(out, fresh ?? r.findings, { junit: a.junit, annotate: !!a.annotations, summary: a.summary, prefix: a.annotations ? sarifBase(project, a.sarif_root).prefix : "" }));
   return out;
 }
 
@@ -266,6 +313,10 @@ export function checkText(r) {
   }
   if (r.sarif_file) L.push(`sarif: ${r.sarif_file}${r.sarif_root ? ` (paths from ${r.sarif_root})` : ""}`);
   if (r.baseline_file) L.push(`baseline: ${r.baseline_file}`);
+  if (r.junit_file) L.push(`junit: ${r.junit_file}`);
+  if (r.summary_file) L.push(`summary: ${r.summary_file}`);
+  // GitHub reads workflow commands from the log, each at the start of a line.
+  if (r.annotations?.lines.length) L.push("", ...r.annotations.lines);
   if (r.note) L.push("", r.note);
   return L.join("\n");
 }
@@ -290,6 +341,10 @@ export const TOOLS = [
         new_only: { type: "boolean", description: "The findings budgets (high_max, medium_max, findings_max) count only findings that are not in the saved baseline; they are listed as new_findings." },
         baseline_file: { type: "string", description: "Baseline to read with new_only and write with save_baseline: a path inside the project, from the project root. Default: gameoptimizer.baseline.json (while it does not exist, an older .gameoptimizer/audit-baseline.json is read)." },
         sarif: { type: "string", description: "Also write the findings as SARIF 2.1.0 to this file (relative to the current folder)." },
+        junit: { type: "string", description: "Also write JUnit XML to this file (relative to the current folder): one test case per budget and one per finding rule (a rule with a high finding fails). A file of the Godot project is never replaced." },
+        annotations: { type: "boolean", description: "Add GitHub workflow commands (::error, ::warning, ::notice with file and line) for failed budgets and findings; the command line prints them. At most 10 per level, then a line that says how many were left out." },
+        summary: { type: "string", description: 'Append a Markdown summary (budget table, findings) to this file, or "github" for the file $GITHUB_STEP_SUMMARY names.' },
+        regression_runs: { type: "integer", minimum: 1, maximum: 50, description: "regression_percent_max: the median of this many comparable runs before the judged run is its yardstick, a whole number from 1 to 50 (default 5)." },
         sarif_root: { type: "string", description: 'Folder the SARIF paths are relative to: the root of the repository that code scanning checks out, relative to the current folder. Default: the nearest folder at or above the project with a .git folder or file, else the project. "" gives paths from the project root.' },
       },
     },

@@ -108,9 +108,48 @@
           "type": "number",
           "minimum": 0,
           "description": "measured: most nodes in the tree"
+        },
+        "size_mb_max": {
+          "type": "number",
+          "minimum": 0,
+          "description": "largest build: what the first export preset packs, in MB (optimizer_size)"
+        },
+        "size_textures_mb_max": {
+          "type": "number",
+          "minimum": 0,
+          "description": "most MB of textures in the build"
+        },
+        "size_audio_mb_max": {
+          "type": "number",
+          "minimum": 0,
+          "description": "most MB of audio in the build"
+        },
+        "largest_file_mb_max": {
+          "type": "number",
+          "minimum": 0,
+          "description": "largest single file in the build, in MB"
+        },
+        "regression_percent_max": {
+          "type": "number",
+          "minimum": 0,
+          "description": "measured: most percent the newest run may be worse than the median of the comparable runs before it (frame time p50 and p99, draw calls, video memory)"
         }
       },
       "additionalProperties": false
+    },
+    "custom": {
+      "type": "object",
+      "description": "Budgets on the game's own monitors (Performance.add_custom_monitor), by monitor name. optimizer_bench records them; optimizer_check reads them from the benchmark report like the measured budgets.",
+      "additionalProperties": {
+        "$ref": "#/$defs/customBudget"
+      },
+      "examples": [
+        {
+          "game/enemies": {
+            "max": 500
+          }
+        }
+      ]
     }
   },
   "additionalProperties": false,
@@ -147,6 +186,33 @@
       },
       "required": [
         "id"
+      ],
+      "additionalProperties": false
+    },
+    "customBudget": {
+      "type": "object",
+      "description": "Limits for one custom monitor: at least one of them.",
+      "properties": {
+        "max": {
+          "type": "number",
+          "description": "Highest value the monitor may reach during the run."
+        },
+        "avg_max": {
+          "type": "number",
+          "description": "Highest average of the monitor over the run."
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "max"
+          ]
+        },
+        {
+          "required": [
+            "avg_max"
+          ]
+        }
       ],
       "additionalProperties": false
     }

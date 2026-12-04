@@ -2,12 +2,16 @@
 // benchmark run and the latest run judged against the baseline.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Project } from "../project.mjs";
+import { Project, OptimizerError } from "../project.mjs";
 import { audit } from "../audit.mjs";
 import { compare } from "../bench.mjs";
 import { journalEntries } from "../journal.mjs";
 import { VERSION } from "../version.mjs";
-import { history, projectProp } from "./history.mjs";
+import { history, benchRuns, projectProp } from "./history.mjs";
+import { buildHtmlReport } from "../html.mjs";
+import { enumInput } from "../inputs.mjs";
+
+const FORMATS = ["markdown", "html"];
 
 // A table cell: one line, no column breaks.
 const md = (v) => (v == null || v === "" ? "-" : String(v).replace(/\r?\n/g, " ").replace(/\|/g, "\\|"));
@@ -56,7 +60,7 @@ function benchSection(h) {
 
 function compareSection(c) {
   const L = ["## Latest run against the baseline", "", `${code(c.run)} against ${code(c.baseline)}: **${c.verdict}** (performance ${c.performance}, picture ${c.visual}${c.worst_picture_change_percent != null ? `, worst station ${c.worst_picture_change_percent}% of pixels changed` : ""}).`, ""];
-  L.push(...table(["metric", "before", "after", "change", "verdict"], c.metrics.map((m) => [m.metric, m.before, m.after, signed(m.change_percent), m.verdict])));
+  L.push(...table(["metric", "before", "after", "change", "verdict"], c.metrics.map((m) => [m.metric, m.before, m.after, m.change_percent == null && m.before === 0 ? "from 0" : signed(m.change_percent), m.verdict])));
   for (const w of c.warnings) L.push("", `> ${w}`);
   return L;
 }
@@ -73,7 +77,15 @@ export function buildReport(project, { top = 10, withAudit = true, baseline = "b
   const h = history(project, { baseline });
   L.push(...benchSection(h), "");
   const latest = [...h.runs].reverse().find((r) => !r.error && !r.baseline);
-  if (h.baseline && latest) L.push(...compareSection(compare(project, baseline, latest.label)), "");
+  if (h.baseline && latest) {
+    // A run that cannot be judged (no frame data) leaves a note; the rest of the report stands.
+    try {
+      L.push(...compareSection(compare(project, baseline, latest.label)), "");
+    } catch (e) {
+      if (!(e instanceof OptimizerError)) throw e;
+      L.push("## Latest run against the baseline", "", `> Not compared: ${e.message}`, "");
+    }
+  }
   return L.join("\n").replace(/\n+$/, "\n");
 }
 
@@ -91,6 +103,7 @@ export const TOOLS = [
         top: { type: "number", description: "How many findings the audit table lists (default 10)." },
         audit: { type: "boolean", description: "Include the audit (default true). false: only the journal and the benchmarks, which takes no time on a large project." },
         baseline: { type: "string", description: 'Label of the baseline run (default "baseline").' },
+        format: { type: "string", enum: FORMATS, description: "markdown (default), or html: one self-contained page (inline CSS and SVG, no network requests, light and dark) with a sortable findings table, the cost map as a heat map, a sparkline of the runs and the latest screenshots embedded up to a size cap. With write it is saved as .gameoptimizer/report.html." },
       },
     },
     // With write it saves .gameoptimizer/report.md, replacing its own earlier copy; the project is not touched.
@@ -99,6 +112,16 @@ export const TOOLS = [
     handler(a) {
       const project = new Project(a.project ?? ".");
       const top = Number.isFinite(a.top) && a.top >= 0 ? Math.floor(a.top) : 10;
+      if (enumInput(a.format, "format", FORMATS, "markdown") === "html") {
+        const base = a.baseline ?? "baseline";
+        const html = buildHtmlReport(project, { top, withAudit: a.audit !== false, baseline: base, h: history(project, { baseline: base }), runs: benchRuns(project) });
+        if (!a.write) return { html };
+        const folder = join(project.root, ".gameoptimizer");
+        mkdirSync(folder, { recursive: true });
+        if (!existsSync(join(folder, ".gdignore"))) writeFileSync(join(folder, ".gdignore"), "");
+        writeFileSync(join(folder, "report.html"), html);
+        return { html, file: join(folder, "report.html") };
+      }
       const markdown = buildReport(project, { top, withAudit: a.audit !== false, baseline: a.baseline ?? "baseline" });
       if (!a.write) return { markdown };
       // Like bench: the state folder carries a .gdignore so Godot never imports it.
@@ -109,6 +132,6 @@ export const TOOLS = [
       writeFileSync(file, markdown);
       return { markdown, file };
     },
-    text: (r) => r.markdown.replace(/\n$/, ""),
+    text: (r) => (r.html ?? r.markdown).replace(/\n$/, ""),
   },
 ];

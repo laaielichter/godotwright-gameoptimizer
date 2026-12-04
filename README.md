@@ -253,8 +253,9 @@ The plugin and the extension set it from their settings; elsewhere put it in the
 
 **No MCP?** Every tool is a CLI command with `--json`. [AGENTS.md](AGENTS.md) and [llms.txt](llms.txt) describe the
 loop; [skills/gameoptimizer](skills/gameoptimizer/SKILL.md) is the same as an agent skill. Over MCP the server also
-offers resources (the loop, the skill, the runtime API, `gameoptimizer://explain/{topic}`) and five prompts:
-`optimize`, `fix-stutter`, `reduce-vram`, `optimize-for-mobile`, `ci-budget`.
+offers resources (the loop, the skill, the runtime API, `gameoptimizer://explain/{topic}`, and the current project's
+size report and benchmark trend as `gameoptimizer://project/size` and `gameoptimizer://project/trend`) and seven
+prompts: `optimize`, `fix-stutter`, `reduce-vram`, `optimize-for-mobile`, `ci-budget`, `size-diet`, `ci-setup`.
 
 Measuring needs Godot 4 (4.3 or newer; developed against 4.7.2): pass `godot` or set `GODOT`. A path that does not
 exist or cannot run is an error; it never falls back to another godot on the PATH. The audit, the cost map, `check`
@@ -268,18 +269,21 @@ input schemas.
 | Tool | CLI | What it does |
 | --- | --- | --- |
 | `optimizer_status` | `status` | Where the project stands in the loop: Godot found, the runtime kit current, the journal, the runs, a baseline, `.gameoptimizer` git-ignored. `next` is the one call to make now, ready to run: a run after a fix repeats the baseline's launched scene, mode, route, time step, renderer, resolution, tier and headless, and it says keep only on "improvement, picture unchanged". `--baseline` names the baseline run (default: `baseline` or a run whose label ends in it, such as `fly-baseline`: the one the newest run was measured like). Reads files only. |
-| `optimizer_audit` | `audit` | Findings with evidence and the plan. Reads scenes, models, textures, audio, import files, settings, export presets, scripts and shaders. `target`: `mobile`, `web`, `steamdeck` or `vr` (default `desktop`). `cell_size` sets the cost-map cells (metres). |
-| `optimizer_costmap` | `costmap` | Predicted cost per world cell, hotspots, a text picture of the map, a benchmark route. |
+| `optimizer_audit` | `audit` | Findings with evidence and the plan. Reads scenes, models, textures, audio, import files, settings, export presets, scripts and shaders; `skipped`, `truncated` and `unreadable` say what it did not read and why. `target`: `mobile`, `web`, `steamdeck` or `vr` (default `desktop`). `cell_size` sets the cost-map cells (metres). |
+| `optimizer_costmap` | `costmap` | Predicted cost per world cell, hotspots, a text picture of the map, a benchmark route. `cells` returns the cells a page at a time (`limit`, `offset`, with `cells_total`). |
 | `optimizer_census` | `census` | Starts a scene (project or `--pack game.pck`), lets it build, counts the live tree and reports findings. For worlds built from code. |
 | `optimizer_textures` | `textures` | GPU memory per texture, largest first. |
 | `optimizer_unused` | `unused` | Files nothing refers to, by folder with their size. Read-only; `--exclude-filter` gives the `export_presets.cfg` line that keeps them out of the build. |
-| `optimizer_fix` | `fix <name>` | `install`, `policy`, `settings`, `physics`, `export`, `textures`, `audio`, `lods`, `lights`, `ranges`, `instancing`, `partition`, `origin`. `dry_run` supported. |
+| `optimizer_fix` | `fix <name>` | `install`, `policy`, `settings`, `physics`, `export`, `textures`, `audio`, `lods`, `animation`, `lights`, `ranges`, `instancing`, `partition`, `origin`. `dry_run` supported. |
 | `optimizer_undo` | `undo [id] [project]` | Takes a fix back: the latest entry, or the journal entry `id` (a whole number in the journal; anything else is an error). `--list` shows the journal. Refused when a later fix touched the same files or uses what this one created (undo that one first), or when a file the fix wrote was edited since (`--force` overwrites those edits). A refusal is an error (exit code 2, `isError` over MCP) that says why; nothing is undone. |
 | `optimizer_bench` | `bench` | Runs the game with the probe: percentiles, hitches with position and cause, monitors, draw calls per pass, screenshots, and what bounds the frame at each station. `stations` or `fly`. |
-| `optimizer_compare` | `compare <run>` | Baseline against a run, per metric, per station and per screenshot, and which part of the frame the fix moved. Exit code 1 on a regression. |
-| `optimizer_history` | `history` | Every benchmark run, oldest first, with the change of p50, p99, draw calls and video memory against the baseline. |
+| `optimizer_compare` | `compare <run>` | Baseline against a run, per metric, per station and per screenshot, and which part of the frame the fix moved. Exit code 1 on a regression. Runs on another GPU, renderer or resolution get the verdict "not comparable" (exit code 1) unless `allow_different_hardware` is set; a report without frame data is refused. |
+| `optimizer_history` | `history` | Every benchmark run, oldest first, with its git commit and the change of p50, p99, draw calls and video memory against the baseline. `--trend` adds, per metric, the slope over the last `--last` runs measured alike, the best and worst run, and the run (and commit) where it jumped. |
 | `optimizer_check` | `check` | The budgets in `gameoptimizer.json`, pass or fail, with a findings baseline and SARIF. Exit code 1 on a fail. See [In CI](#in-ci). |
-| `optimizer_report` | `report` | One Markdown page for a pull request: the audit, the fixes, the runs and the last comparison. `--write` saves `.gameoptimizer/report.md`. |
+| `optimizer_report` | `report` | One Markdown page for a pull request: the audit, the fixes, the runs and the last comparison. `--write` saves `.gameoptimizer/report.md`. `--format html` gives one self-contained page instead (no network requests, light and dark): a sortable findings table, the cost map as a heat map, a sparkline of the runs and the latest screenshots. |
+| `optimizer_size` | `size` | What the build weighs, without Godot: the files an export preset packs (`--preset`), by type and folder, the largest files (`--limit`, `--offset`), the same content shipped twice, shipped files nothing refers to, and the call that shrinks each large item. Sizes of files not imported yet are marked `estimated`. `--pack game.pck` reads the real bytes from an exported pack. |
+| `optimizer_plan` | `plan` | The audit's plan as a checklist: every fix as its exact call, what it should change, its risk, and the measure step after it. `--format markdown` gives checkboxes for a pull request or issue. |
+| `optimizer_doctor` | `doctor` | Pre-flight of the machine and the project: Node, Godot and its version against the project's, a display and a GPU, the runtime kit, `.gitignore`, the import cache, export presets, write access, stale journal entries. Each check is ok, warn or fail with the command that fixes it. Exit code 1 on a fail. |
 | `optimizer_import` | `import` | Godot's import, also on machines without a GPU. `ok: false` with the reason when Godot fails. |
 | `optimizer_explain` | `explain <topic>` | Why a finding costs performance in Godot, how the fix works, what to check after. Takes a topic or any finding id. |
 | `optimizer_demo` | `demo <dir>` | Writes the heavy open-world demo project. `--force` overwrites one and first removes what earlier runs left. |
@@ -292,6 +296,8 @@ input schemas.
 | `physics` | Physics interpolation on; with `max_steps`, a cap on physics steps per frame. Risk: gameplay (call `reset_physics_interpolation()` after teleports). |
 | `export` | The shader baker (Godot 4.5+) and compressed binary scripts in `export_presets.cfg` (`preset` for one), nothing else. |
 | `textures`, `audio`, `lods` | `.import` files: VRAM compression and mipmaps for 3D textures (`size_limit` caps them), Quite OK Audio for WAV files of `min_seconds` (10) or more (IMA-ADPCM before 4.3), mesh LODs. Re-import after. |
+| `textures` with `fit_display` | Also `process/size_limit` for the 2D textures of `textures/oversized-for-display` that only stretched TextureRects draw, each at the largest size it is shown. Sprites are reported, not capped: a cap alone would shrink them. |
+| `animation` | `.import` files of animated models: the animation optimizer back on; with `compress` also animation compression (lossy, only on request). Re-import after (`reimport: true`). |
 | `lights`, `ranges` | Distance fade for lights (`paraboloid` for cheaper omni shadows); visibility ranges from each object's size (`pixels`), tiny shadow casters off. |
 | `instancing`, `partition` | Repeated meshes into one MultiMesh per cell; the world scene into streamed chunks with stand-ins (needs `install`). Structural: commit first. |
 | `origin` | A GOOrigin node under the world scene's root (needs `install`); `threshold` is the shift distance (2000 m). |
@@ -345,6 +351,24 @@ input schemas.
   textures over 2048 px on mobile, lights per mesh over the Mobile and Compatibility limits, occluders on the web,
   native resolution on the Steam Deck, temporal AA and foveation with MSAA in VR. `export_presets.cfg` is evidence
   only; it never changes the target.
+- **2D texture sizes**: images that Sprite2D, AnimatedSprite2D, TextureRect and NinePatchRect nodes draw at half
+  their pixel size or less, from the scale chain, the control's rect, the viewport and stretch settings and Camera2D
+  zoom, with the VRAM a cap would save. Left out, and counted, when scale is animated or set from a script, when zoom
+  cannot be bounded or when anything else uses the image.
+- **More per-frame script rules**: `queue_redraw()` on every frame with a `_draw` that does real work, a
+  RichTextLabel rebuilt every frame, untyped variables in arithmetic inside hot loops, a scene instantiated on every
+  frame without a pool.
+- **Bodies and particles**: contact monitoring on many rigid bodies, concave (trimesh) shapes on bodies that move,
+  GPUParticles3D whose particles leave the default visibility box, visibility boxes and rects so large nothing is
+  culled, heavy CPUParticles where GPU particles run.
+- **Imported animations**: animated models whose import turns the animation optimizer off (tracks and keyframes
+  from the glTF file), and very large animation sets kept uncompressed.
+- **Fonts**: large glyph preloads, a font used at many sizes or on large Label3D text without MSDF, oversampling
+  above 1 at large sizes, font files of 4 MB or more that the project theme or the main scene loads.
+- **UI**: containers nested ten deep, a hundred visible wrapping labels, `clip_children` and CanvasGroup over large
+  subtrees, stacked full-screen translucent layers.
+- **How the game runs**: input accumulation turned off for good, low processor mode for Control-only applications
+  (info), more than 120 physics ticks, no frame cap for the `mobile` target.
 - **The runtime kit**: installed but no quality tier ever applied; the audit names the findings that stay quiet
   because of it.
 
@@ -365,9 +389,15 @@ input schemas.
 
 - Static budgets need no Godot: `score_min`, `high_max`, `medium_max`, `findings_max`, `texture_vram_mb_max`,
   `view_triangles_max` and `view_draws_max` (the worst cell of any audited scene), `scene_nodes_max`.
+- Size budgets need no Godot either: `size_mb_max`, `size_textures_mb_max`, `size_audio_mb_max` and
+  `largest_file_mb_max` judge what `size` reports for the first export preset; a failing one names its largest files.
 - Measured budgets read a `bench` report (`--run`, default the baseline, else the newest): `frame_ms_p50_max`,
   `frame_ms_p99_max`, `hitches_max`, `draw_calls_max`, `video_mem_mb_max`, `nodes_max`. Without a report they are
   skipped, never passed; `--require-measured` makes them fail, for a job that must benchmark.
+- `regression_percent_max` fails when the run is more than that many percent worse (frame time p50 or p99, draw
+  calls, video memory) than the median of the last `--regression-runs` runs (default 5) measured the same way.
+- Your own monitors (`Performance.add_custom_monitor`) are in every bench report and comparison. A top-level
+  `"custom": {"game/enemies": {"max": 500, "avg_max": 300}}` in `gameoptimizer.json` puts a budget on one.
 - `ignore` takes finding ids, prefixes (`script/*`) and a `file` glob; ignored findings leave the score and the plan.
   `--budgets high_max=0,score_min=80` overrides the file for one run.
 - `check --save-baseline` writes today's findings to `gameoptimizer.baseline.json`. Commit it with
@@ -375,6 +405,11 @@ input schemas.
   budgets without fixing everything first.
 - `--sarif gameoptimizer.sarif` writes SARIF 2.1.0 with paths from the git repository root, so a Godot project in a
   subfolder works (`--sarif-root` names another root).
+- `--junit gameoptimizer-junit.xml` writes JUnit XML (one test case per budget and per finding rule) for GitLab,
+  Jenkins or a test reporter. `--annotations` prints GitHub `::error` and `::warning` commands, so failed budgets and
+  findings show on the changed files (10 per level, then a line that says how many were left out). `--summary github`
+  appends a Markdown table to the job summary (`$GITHUB_STEP_SUMMARY`); `--summary <file>` appends it to a file.
+  Output files are never written over a file of the Godot project.
 - Exit code 0: every budget passed. 1: a budget failed. 2: an error in the input or in `gameoptimizer.json` (a wrong
   key or type is an error, never a silent default).
 

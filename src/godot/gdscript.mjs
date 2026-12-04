@@ -12,7 +12,10 @@ const LEVEL = 4;
 
 /** Iterations of a for loop when its header says (`for i in 8:`, range(64), range(2, 10), range(0, 10, 2)); Infinity otherwise. */
 export function loopBound(header) {
-  const it = /^\s*for\b.*?\bin\s+(.+):\s*$/.exec(header)?.[1].trim() ?? "";
+  // Read in steps, not with one `.*?\bin\s+(.+):\s*$` expression: that one backtracks from every `in` of a long line.
+  const head = header.trimEnd();
+  const at = /^\s*for\b/.test(head) && head.endsWith(":") ? /\bin\s+/.exec(head) : null;
+  const it = at ? head.slice(at.index + at[0].length, -1).trim() : "";
   if (/^\d+$/.test(it)) return Number(it);
   const r = /^range\(\s*(\d+)\s*(?:,\s*(\d+)\s*(?:,\s*(\d+)\s*)?)?\)$/.exec(it);
   if (!r) return Infinity;

@@ -37,7 +37,9 @@ test("resources/list has the three guides and every explain topic", async () => 
   assert.equal(new Set(uris).size, uris.length, "unique uris");
   for (const uri of ["gameoptimizer://guide/loop", "gameoptimizer://guide/skill", "gameoptimizer://runtime/api"]) assert.ok(uris.includes(uri), uri);
   for (const topic of Object.keys(EXPLAIN)) assert.ok(uris.includes(explainUri(topic)), topic);
-  assert.equal(list.length, 3 + Object.keys(EXPLAIN).length);
+  // The three guides, the two documents of the current project (size, trend) and the explain topics.
+  for (const uri of ["gameoptimizer://project/size", "gameoptimizer://project/trend"]) assert.ok(uris.includes(uri), uri);
+  assert.equal(list.length, 5 + Object.keys(EXPLAIN).length);
   for (const r of list) {
     assert.equal(r.mimeType, "text/markdown", r.uri);
     assert.ok(r.name && r.title && r.description, r.uri);
@@ -119,7 +121,7 @@ test("resources/read: an unknown uri is -32002 with the uri, a missing uri -3260
 
 test("prompts/list: the five prompts, each with a required project argument", async () => {
   const list = (await rpc("prompts/list")).result.prompts;
-  assert.deepEqual(list.map((p) => p.name), ["optimize", "fix-stutter", "reduce-vram", "optimize-for-mobile", "ci-budget"]);
+  assert.deepEqual(list.map((p) => p.name), ["optimize", "fix-stutter", "reduce-vram", "optimize-for-mobile", "ci-budget", "size-diet", "ci-setup"]);
   for (const p of list) {
     assert.ok(p.title && p.description.length > 40, p.name);
     assert.deepEqual(p.arguments.filter((a) => a.required).map((a) => a.name), ["project"], p.name);
@@ -148,7 +150,7 @@ test("prompts/get: one user message per prompt, whose tool calls fit the tools' 
       const props = def.inputSchema.properties;
       for (const [k, v] of Object.entries(args)) {
         assert.ok(k in props, `${p.name}: ${tool} takes ${k}`);
-        if (typeof props[k].type === "string") assert.equal(typeof v, props[k].type, `${p.name}: ${tool}.${k}`);
+        if (typeof props[k].type === "string") assert.equal(Number.isInteger(v) && props[k].type === "integer" ? "integer" : typeof v, props[k].type, `${p.name}: ${tool}.${k}`);
       }
       for (const req of def.inputSchema.required ?? []) assert.ok(req in args, `${p.name}: ${tool} gets ${req}`);
       assert.doesNotThrow(() => validateEnumArgs(def, args), `${p.name}: ${tool} ${JSON.stringify(args)}`);

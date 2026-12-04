@@ -153,7 +153,7 @@ test("tools/call: every schema type is checked before the handler runs, null cou
     const before = snapshot(d.dir);
     const cases = [
       ["optimizer_audit", { cell_size: "8" }, /^--cell-size must be a number, got "8"\./],
-      ["optimizer_fix", { fix: "textures", size_limit: "64" }, /^--size-limit must be a number, got "64"\./],
+      ["optimizer_fix", { fix: "textures", size_limit: "64" }, /^--size-limit must be a whole number, got "64"\./],
       ["optimizer_fix", { fix: "partition", nodes: "Forest" }, /^--nodes must be an array of strings, got "Forest"\./],
       ["optimizer_fix", { fix: "partition", nodes: ["Forest", 3] }, /^--nodes must be an array of strings/],
       ["optimizer_fix", { fix: "lights", paraboloid: "true" }, /^--paraboloid must be true or false, got "true"\./],
@@ -165,7 +165,8 @@ test("tools/call: every schema type is checked before the handler runs, null cou
       ["optimizer_explain", { topic: ["streaming"] }, /^--topic must be a string/],
     ];
     for (const [name, args, re] of cases) {
-      const r = await tool(name, { project: d.dir, ...args });
+      // optimizer_explain takes no project; an input a tool does not have is refused.
+      const r = await tool(name, name === "optimizer_explain" ? args : { project: d.dir, ...args });
       assert.equal(r.result.isError, true, `${name} ${JSON.stringify(args)}`);
       assert.match(text(r), re);
     }

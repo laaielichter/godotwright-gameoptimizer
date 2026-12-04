@@ -195,6 +195,9 @@ function readModelUncached(path, deps = []) {
     images,
     skins: (doc.skins ?? []).length,
     animations: (doc.animations ?? []).length,
+    // Tracks (channels) and keyframes (the time accessor of each channel's sampler) over all animations.
+    animationTracks: (doc.animations ?? []).reduce((a, an) => a + (an.channels ?? []).length, 0),
+    animationKeys: (doc.animations ?? []).reduce((a, an) => a + (an.channels ?? []).reduce((b, ch) => b + (acc[an.samplers?.[ch.sampler]?.input]?.count ?? 0), 0), 0),
     lights: doc.extensions?.KHR_lights_punctual?.lights?.length ?? 0,
     gltf,
   };

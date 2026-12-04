@@ -283,6 +283,10 @@ loading and pipelines compiled on that frame), `hitch_count`, `hitch_threshold_m
 `static_mem_mb`, `physics_active_objects`, each `avg` and `max`), `stations`, `streamers`, `origin` (the GOOrigin's
 `get_stats()` and `path`, or null without one) and `warnings`. The game quits when the report is written.
 
+Monitors your game adds with `Performance.add_custom_monitor` are read with the others: `custom_monitors` holds
+`avg` and `max` per monitor for the run, and each station has them as `custom`. Only monitors that return a number
+are recorded.
+
 `timing` splits every measured frame (each part `p50`, `p95`, `p99`, `max`, `mean`):
 
 | Part | Measured from |

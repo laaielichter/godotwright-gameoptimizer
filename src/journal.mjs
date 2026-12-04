@@ -7,9 +7,9 @@
 // re-imports, which is not an edit), `dirs_created` (folders the fix made, deepest first) and `kept_companions`
 // (.uid and .import files next to created files that existed before the fix). An entry without them (written by
 // 0.2.0) is undone as before: no check for later edits, no folders or companion files removed.
-import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, copyFileSync, unlinkSync, rmdirSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, copyFileSync, unlinkSync, rmdirSync, renameSync, statSync, chmodSync, realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join, dirname, resolve } from "node:path";
+import { join, dirname, resolve, basename } from "node:path";
 import { parseSections } from "./godot/tscn.mjs";
 import { parseVariant } from "./godot/variant.mjs";
 import { OptimizerError } from "./project.mjs";
@@ -44,6 +44,38 @@ function paramsHash(content) {
 // with the file (EditorFileSystem::_delete_internal_files), so undo does the same for files a fix created.
 const COMPANIONS = [".uid", ".import"];
 
+/**
+ * Writes a file so that it is either the old or the new one, never half of the new one: into a temporary file in
+ * the same folder (hidden from Godot by its leading dot), then renamed over the target. A file that is a symbolic
+ * link (to a place inside the project: Transaction.write checked) keeps being one; the file's mode is kept.
+ */
+function writeAtomic(abs, content) {
+  let target = abs;
+  let mode = null;
+  try {
+    target = realpathSync(abs);
+    mode = statSync(target).mode & 0o777;
+  } catch {
+    /* a new file */
+  }
+  const tmp = join(dirname(target), `.gotmp-${process.pid}-${basename(target)}`);
+  try {
+    writeFileSync(tmp, content);
+    if (mode !== null) chmodSync(tmp, mode);
+    try {
+      renameSync(tmp, target);
+    } catch (e) {
+      // Windows refuses to rename over a file another program holds open: write it in place then.
+      if (!["EPERM", "EACCES", "EBUSY"].includes(e?.code)) throw e;
+      writeFileSync(target, content);
+      rmSync(tmp, { force: true });
+    }
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
 export class Transaction {
   constructor(project, fix, { dryRun = false } = {}) {
     this.project = project;
@@ -53,12 +85,16 @@ export class Transaction {
     this.deletes = new Set();
     this.notes = [];
   }
-  /** Paths outside the project root are an OptimizerError: no fix writes, deletes or backs up anything there. */
+  /**
+   * Paths outside the project root are an OptimizerError: no fix writes, deletes or backs up anything there. The
+   * real path counts (relInsideReal): a folder of the project that is a symbolic link to another place is not
+   * written through, in a dry run as in a real one.
+   */
   write(resPath, content) {
-    this.writes.set(this.project.relInside(resPath), content);
+    this.writes.set(this.project.relInsideReal(resPath), content);
   }
   delete(resPath) {
-    this.deletes.add(this.project.relInside(resPath));
+    this.deletes.add(this.project.relInsideReal(resPath));
   }
   get size() {
     return this.writes.size + this.deletes.size;
@@ -96,14 +132,65 @@ export class Transaction {
       if (p.endsWith(".import")) importParams[p] = paramsHash(content);
     }
     const kept = created.flatMap((p) => COMPANIONS.map((c) => p + c)).filter((c) => !this.writes.has(c) && this.project.exists(c));
-    writeFileSync(join(dir, "entry.json"), JSON.stringify({ id, fix: this.fix, time: new Date().toISOString(), changed, created, deleted: result.deleted, summary, hashes, import_params: importParams, dirs_created: dirsCreated, kept_companions: kept }, null, 1));
-    for (const [p, content] of this.writes) {
-      const abs = this.project.abs(p);
-      mkdirSync(dirname(abs), { recursive: true });
-      writeFileSync(abs, content);
-      this.project.invalidate(p);
+    // All or nothing: each file is written whole (a temporary file, then a rename), and when any step fails (a full
+    // disk, a file that is locked or read-only) what was already written is put back from the backups, the files
+    // and folders that were created are removed and the journal entry is dropped. The project is then byte for
+    // byte what it was, and undo has no entry for a fix that never happened.
+    const written = [];
+    const removed = [];
+    try {
+      writeFileSync(join(dir, "entry.json"), JSON.stringify({ id, fix: this.fix, time: new Date().toISOString(), changed, created, deleted: result.deleted, summary, hashes, import_params: importParams, dirs_created: dirsCreated, kept_companions: kept }, null, 1));
+      for (const [p, content] of this.writes) {
+        const abs = this.project.abs(p);
+        mkdirSync(dirname(abs), { recursive: true });
+        written.push(p);
+        writeAtomic(abs, content);
+        this.project.invalidate(p);
+      }
+      for (const p of result.deleted) {
+        unlinkSync(this.project.abs(p));
+        removed.push(p);
+        this.project.invalidate(p);
+      }
+    } catch (e) {
+      const left = [];
+      const isChanged = new Set(changed);
+      for (const p of [...written].reverse()) {
+        try {
+          if (isChanged.has(p)) {
+            const backupFile = join(dir, "files", p);
+            if (sha256(readFileSync(this.project.abs(p))) !== sha256(readFileSync(backupFile))) writeAtomic(this.project.abs(p), readFileSync(backupFile));
+          } else rmSync(this.project.abs(p), { force: true });
+        } catch {
+          left.push(p);
+        }
+        this.project.invalidate(p);
+      }
+      for (const p of removed) {
+        try {
+          copyFileSync(join(dir, "files", p), this.project.abs(p));
+        } catch {
+          left.push(p);
+        }
+        this.project.invalidate(p);
+      }
+      for (const d of dirsCreated) {
+        try {
+          rmdirSync(this.project.abs(d));
+        } catch {
+          /* never made, or not empty */
+        }
+      }
+      // With a file that could not be put back the entry (and its backups) stays, so nothing is lost.
+      if (!left.length) rmSync(dir, { recursive: true, force: true });
+      const why = e?.message ?? String(e);
+      throw new OptimizerError(
+        left.length
+          ? `The ${this.fix} fix failed while writing (${why}) and ${left.length} file${left.length === 1 ? "" : "s"} could not be put back: ${left.slice(0, 8).join(", ")}. The originals are in ${join(dir, "files")}.`
+          : `The ${this.fix} fix failed while writing (${why}). Everything was put back: the project is as it was, and the journal has no entry for it.`,
+        left.length ? "Copy the listed files back from that folder by hand." : "Free disk space or unlock the file, then run the fix again.",
+      );
     }
-    for (const p of result.deleted) unlinkSync(this.project.abs(p));
     result.journal = id;
     result.undo = `gameoptimizer undo ${id}`;
     return result;
@@ -169,7 +256,9 @@ export function undo(project, id, { force = false } = {}) {
   const all = [...entry.changed, ...entry.created, ...entry.deleted];
   const outside = all.filter((p) => {
     try {
-      project.relInside(p);
+      // The real path: undo does not write through a symbolic link that leads out of the project either.
+      if (typeof project.relInsideReal === "function") project.relInsideReal(p);
+      else project.relInside(p);
       return false;
     } catch {
       return true;
@@ -197,6 +286,8 @@ export function undo(project, id, { force = false } = {}) {
       const now = current(project.abs(p));
       // A created file that is gone loses nothing; a changed file that is gone would be brought back.
       if (now === null ? entry.created.includes(p) : sha256(now) === entry.hashes[p]) continue;
+      // A fix that was cut off (the process was killed) before it wrote this file: it still is its backup.
+      if (now !== null && entry.changed.includes(p) && sha256(now) === sha256(current(join(entry.dir, "files", p)) ?? "")) continue;
       // Godot rewrote an .import file on re-import with the settings the fix wrote: not an edit.
       if (now !== null && entry.import_params?.[p] && paramsHash(now) === entry.import_params[p]) continue;
       changedSince.push(p);
