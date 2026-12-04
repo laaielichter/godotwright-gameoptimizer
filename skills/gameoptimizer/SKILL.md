@@ -38,7 +38,10 @@ A call without `project` uses `$GAMEOPTIMIZER_PROJECT`, else the current folder.
 6. For findings without a fix, call `optimizer_explain {topic: "<finding id>"}` and change the code or content
    yourself. Re-run the audit: the finding should be gone.
 
-`optimizer_history {project}` lists every run against the baseline.
+`optimizer_history {project}` lists every run against the baseline; `optimizer_history {project, trend: true}` adds
+the slope per metric and the run (and git commit) where it jumped. `optimizer_plan {project}` gives the plan as a
+checklist with every call (`format: "markdown"` for a pull request). `optimizer_doctor {project}` checks the machine
+first: Node, Godot, a display, the import cache, export presets.
 
 ## Worlds built from code, and games that are a .pck
 
@@ -102,7 +105,13 @@ The API of every script is in `addons/gameoptimizer/README.md` after `install`.
 Budgets go in `gameoptimizer.json` at the project root (`budgets`, `ignore`, `target`). `optimizer_check {project}`
 judges them (exit code 1 on a fail); `optimizer_check {project, save_baseline: true}` writes
 `gameoptimizer.baseline.json` to commit, and `new_only: true` then fails only on new findings. `sarif` writes the
-findings for GitHub code scanning. `optimizer_report {project}` gives a pull request the same as Markdown.
+findings for GitHub code scanning. `optimizer_report {project}` gives a pull request the same as Markdown
+(`format: "html"` for one self-contained page). `junit`, `annotations` and `summary` are the outputs for a CI job.
+
+`optimizer_size {project}` reports what the build weighs by type and folder, the largest files, duplicates and
+shipped files nothing refers to, each large item with the call that shrinks it (`optimizer_size {pack}` reads an
+exported .pck). Budgets `size_mb_max`, `size_textures_mb_max`, `size_audio_mb_max` and `largest_file_mb_max` keep it
+small; `regression_percent_max` fails a run that is worse than the median of the runs before it.
 
 ## Report to the user
 

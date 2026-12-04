@@ -31,6 +31,9 @@ The loop:
 7. To keep it fast: budgets in `gameoptimizer.json` and `optimizer_check` in CI (exit code 1 on a fail, `sarif` for
    code scanning, `save_baseline` and `new_only` so only new findings fail). `optimizer_report` gives a pull request
    the audit, the fixes and the runs as Markdown; `optimizer_history` lists every run against the baseline.
+   `optimizer_size` reports what the build weighs (size budgets keep it small), `optimizer_plan` gives the plan as a
+   checklist, and `optimizer_doctor` checks the machine before the loop starts. In CI, `optimizer_check` also writes
+   `junit`, `annotations` and a `summary`.
 
 A world that is built from code (or a game that only exists as a `.pck`) has no scene file for the audit to read.
 Use `optimizer_census` (with `pack` for a .pck): it runs the game and counts the live tree, and its findings name
@@ -100,6 +103,10 @@ Node 20 or newer, ESM, zero runtime dependencies, no build step: `npx github:...
 - `src/config.mjs`: `gameoptimizer.json` (target, ignores, budgets), checked strictly; `gameoptimizer.schema.json`
   describes the same file for editors. `src/sarif.mjs`: findings as SARIF 2.1.0. `src/deps.mjs`: the resource
   dependency graph behind the load-time rules and `optimizer_unused`.
+- `src/size.mjs`: the size report and the .pck reader. `src/ci.mjs`: JUnit XML, GitHub annotations and the Markdown
+  summary of a check. `src/trend.mjs`: the git commit of a run (read from `.git`, git is never run), the trend and
+  the regression budget. `src/budgets-extra.mjs`: size, regression and custom-monitor budgets. `src/html.mjs`: the
+  HTML report. `src/inputs.mjs`: strict input checks and the guard for output files.
 - `src/fix/`: the fixes (`settings.mjs` also holds the .import edits, `scene.mjs` lights, ranges and instancing,
   `partition.mjs`, `install.mjs`, `audio.mjs` WAV compression in .import files, `physics.mjs` interpolation and the
   step cap in project.godot, `export.mjs` the shader baker and script export mode in export_presets.cfg, `origin.mjs`
