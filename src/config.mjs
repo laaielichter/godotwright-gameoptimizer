@@ -30,6 +30,11 @@ export const BUDGETS = {
   draw_calls_max: "measured: most draw calls in a frame",
   video_mem_mb_max: "measured: most video memory in MB",
   nodes_max: "measured: most nodes in the tree",
+  size_mb_max: "largest build: what the first export preset packs, in MB (optimizer_size)",
+  size_textures_mb_max: "most MB of textures in the build",
+  size_audio_mb_max: "most MB of audio in the build",
+  largest_file_mb_max: "largest single file in the build, in MB",
+  regression_percent_max: "measured: most percent the newest run may be worse than the median of the comparable runs before it (frame time p50 and p99, draw calls, video memory)",
 };
 
 /** The JSON Schema of one budget: a number of 0 or more (score_min at most 100), described by BUDGETS. */
@@ -38,7 +43,9 @@ export function budgetSchema(name) {
 }
 
 /** The keys gameoptimizer.json may hold, and the keys of an object in its "ignore" list. */
-export const CONFIG_KEYS = ["$schema", "target", "ignore", "budgets"];
+export const CONFIG_KEYS = ["$schema", "target", "ignore", "budgets", "custom"];
+/** The limits a custom monitor may have: its highest value, and its average over the run. */
+export const CUSTOM_KEYS = ["max", "avg_max"];
 export const IGNORE_KEYS = ["id", "file", "reason"];
 const cache = new WeakMap();
 
@@ -98,6 +105,31 @@ export function checkConfig(data, where = CONFIG_FILE) {
     out.ignore = data.ignore.map((entry, i) => checkIgnore(entry, `${where}: ignore[${i}]`));
   }
   if (data.budgets !== undefined) out.budgets = checkBudgets(data.budgets, `${where}: budgets`);
+  if (data.custom !== undefined) out.custom = checkCustom(data.custom, `${where}: custom`);
+  return out;
+}
+
+/**
+ * Checks the budgets on the game's own monitors (Performance.add_custom_monitor), by monitor name:
+ * {"game/enemies": {"max": 500, "avg_max": 200}}. Each needs at least one of CUSTOM_KEYS, a finite number.
+ */
+export function checkCustom(custom, where = "custom") {
+  const hint = `Write {"<monitor name>": {"max": 500}}; limits: ${CUSTOM_KEYS.join(", ")}.`;
+  if (!isObject(custom)) throw new OptimizerError(`${where} must be an object of custom monitors, got ${show(custom)}.`, hint);
+  const out = {};
+  for (const [name, limits] of Object.entries(custom)) {
+    if (!name.trim()) throw new OptimizerError(`${where}: a monitor name must not be empty.`, hint);
+    if (!isObject(limits)) throw new OptimizerError(`${where}.${name} must be an object of limits, got ${show(limits)}.`, hint);
+    const keys = Object.keys(limits);
+    if (!keys.length) throw new OptimizerError(`${where}.${name} has no limit.`, hint);
+    const entry = {};
+    for (const k of keys) {
+      if (!CUSTOM_KEYS.includes(k)) throw new OptimizerError(`${where}.${name}: unknown limit "${k}".`, `Limits: ${CUSTOM_KEYS.join(", ")}.`);
+      if (typeof limits[k] !== "number" || !Number.isFinite(limits[k])) throw new OptimizerError(`${where}.${name}.${k} must be a number, got ${show(limits[k])}.`);
+      entry[k] = limits[k];
+    }
+    Object.defineProperty(out, name, { value: entry, enumerable: true });
+  }
   return out;
 }
 

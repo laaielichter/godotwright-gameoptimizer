@@ -1,41 +1,103 @@
 name: Release
 
-# When a version tag like v0.3.0 is pushed, create the GitHub release with the notes for that version from
-# CHANGELOG.md. A release made on the website (which also makes the tag) gets its notes filled in the same way.
+# Creates the GitHub release with the notes for a version from CHANGELOG.md, in two ways:
+# - a version tag like v0.3.0 is pushed (a release made on the website, which also makes the tag, gets its notes
+#   filled in the same way);
+# - main moves to a package.json version that has no tag yet: the tag and the release are made on that commit.
+# Then the npm job publishes that version with trusted publishing when it is not on npm yet.
+# One-time setup on npmjs.com: the first version must be published by hand (npm publish --access public); then
+# package godotwright-gameoptimizer, Settings, Trusted Publisher, GitHub Actions, user laaielichter,
+# repository godotwright-gameoptimizer, workflow release.yml.
 on:
   push:
     tags:
       - "v*"
+    branches:
+      - main
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
     name: GitHub release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Notes for this version from CHANGELOG.md
+      - name: Which version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          if [ "$(node -p "require('./package.json').version")" != "$version" ]; then
-            echo "package.json is not at version $version"
-            exit 1
+          pkg="$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+            if [ "v$pkg" != "$tag" ]; then
+              echo "package.json is not at version ${tag#v}"
+              exit 1
+            fi
+          else
+            tag="v$pkg"
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+              echo "$tag is already released; nothing to do"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Notes for this version from CHANGELOG.md
+        if: steps.version.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          version="${TAG#v}"
           awk -v v="$version" '/^## /{ printing = ($2 == v) } printing' CHANGELOG.md > notes.md
           if [ ! -s notes.md ]; then
             echo "CHANGELOG.md has no section for version $version"
             exit 1
           fi
       - name: Create the release, or fill in the notes of one made on the website
+        if: steps.version.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TAG" --notes-file notes.md
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag
           else
-            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+            gh release create "$TAG" --title "$TAG" --notes-file notes.md --target "$GITHUB_SHA"
+          fi
+
+  npm:
+    name: npm
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24 # ships npm 11, which trusted publishing needs
+          registry-url: https://registry.npmjs.org
+      - name: Publish to npm (trusted publishing; a warning when it is not set up)
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "$(npm view "godotwright-gameoptimizer@${version}" version 2>/dev/null)" = "${version}" ]; then
+            echo "godotwright-gameoptimizer@${version} is already on npm"
+            exit 0
+          fi
+          if ! npm publish --provenance --access public; then
+            echo "::warning::npm refused the publish. The first version must be published by hand; then on npmjs.com: package godotwright-gameoptimizer, Settings, Trusted Publisher, GitHub Actions, user laaielichter, repository godotwright-gameoptimizer, workflow release.yml. Then run this workflow again."
           fi

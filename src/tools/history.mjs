@@ -4,6 +4,8 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Project } from "../project.mjs";
 import { loadReport } from "../bench.mjs";
+import { trend, trendText, customMonitors } from "../trend.mjs";
+import { intInput } from "../inputs.mjs";
 
 export const projectProp = { type: "string", description: "Folder of the Godot project (the one with project.godot), or any path inside it. Default: the current folder." };
 
@@ -65,6 +67,11 @@ function row(run, base) {
       nodes: pick(m.nodes, ["max"]),
     },
   };
+  // The commit the run was measured at (bench reads .git; older reports have none), and the game's own monitors.
+  if (typeof r.git?.commit === "string") out.commit = r.git.commit.slice(0, 10);
+  if (typeof r.git?.branch === "string") out.branch = r.git.branch;
+  const custom = customMonitors(r);
+  if (Object.keys(custom).length) out.custom_monitors = custom;
   if (base === run) out.baseline = true;
   else if (base?.report) {
     out.vs_baseline = Object.fromEntries(DELTAS.map(([name, get]) => [name, pct(get(base.report), get(r))]));
@@ -74,14 +81,14 @@ function row(run, base) {
 }
 
 /** The history of a project's runs: one row per run, deltas against the run labelled `baseline`. */
-export function history(project, { baseline = "baseline" } = {}) {
+export function history(project, { baseline = "baseline", withTrend = false, last, noise } = {}) {
   const runs = benchRuns(project);
   const base = runs.find((r) => r.label === baseline && r.report) ?? null;
   const rows = runs.map((r) => row(r, base));
   const warnings = [];
   if (runs.length && !base) warnings.push(`No readable run labelled "${baseline}": changes against the baseline are left out.`);
   if (rows.some((r) => r.comparable === false)) warnings.push("Runs marked comparable: false differ from the baseline in renderer, resolution or GPU: their changes are not a fair comparison.");
-  return { baseline: base ? baseline : null, runs: rows, ...(warnings.length ? { warnings } : {}) };
+  return { baseline: base ? baseline : null, runs: rows, ...(withTrend ? { trend: trend(runs, { last, noise }) } : {}), ...(warnings.length ? { warnings } : {}) };
 }
 
 const sign = (v) => (v == null ? "" : `${v > 0 ? "+" : ""}${v}%`);
@@ -97,7 +104,7 @@ function text(r) {
   );
   const widths = head.map((h, i) => Math.max(h.length, ...lines.map((l) => (l.length === head.length ? String(l[i] ?? "").length : 0))));
   const fmt = (l) => (l.length === head.length ? l.map((v, i) => String(v).padEnd(widths[i])).join("  ") : l.join("  ")).trimEnd();
-  return [fmt(head), ...lines.map(fmt), ...(r.baseline ? [`* baseline: ${r.baseline}`] : []), ...(r.warnings ?? []).map((w) => `note: ${w}`)].join("\n");
+  return [fmt(head), ...lines.map(fmt), ...(r.baseline ? [`* baseline: ${r.baseline}`] : []), ...(r.warnings ?? []).map((w) => `note: ${w}`), ...(r.trend ? ["", trendText(r.trend)] : [])].join("\n");
 }
 
 export const TOOLS = [
@@ -106,11 +113,12 @@ export const TOOLS = [
     title: "Every benchmark run, oldest first",
     description:
       "Lists every optimizer_bench run of the project, oldest first: label, time, scene, mode, renderer, GPU, resolution, frames, frame time percentiles (p50, p95, p99, max), hitches, draw calls (avg, max), primitives, objects drawn, video and texture memory, node count, and for each run the change in percent of p50, p99, draw calls and video memory against the baseline run. Use it to see the whole road of fixes at once; optimizer_compare judges one run in detail.",
-    inputSchema: { type: "object", properties: { project: projectProp, baseline: { type: "string", description: 'Label of the run the changes are measured against (default "baseline").' } } },
+    inputSchema: { type: "object", properties: { project: projectProp, baseline: { type: "string", description: 'Label of the run the changes are measured against (default "baseline").' }, trend: { type: "boolean", description: "Also return trend: per metric (frame time p50 and p99, hitches, draw calls, video memory, nodes, the game's custom monitors) the values of the last runs measured like the newest one, the slope per run, the best and the worst run, and the run where it jumped by more than the noise, with its git commit." }, last: { type: "integer", minimum: 2, maximum: 200, description: "trend: how many runs to follow, a whole number from 2 to 200 (default 10)." }, noise: { type: "number", minimum: 0, maximum: 100, description: "trend: a move within this many percent of the run before is no jump (default 5)." } } },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     cli: { command: "history", positional: ["project"], summary: "every benchmark run, oldest first, against the baseline" },
     handler(a) {
-      return history(new Project(a.project ?? "."), { baseline: a.baseline ?? "baseline" });
+      const last = intInput(a.last, "last", { min: 2, max: 200, dflt: 10 });
+      return history(new Project(a.project ?? "."), { baseline: a.baseline ?? "baseline", withTrend: a.trend === true, last, noise: a.noise ?? 5 });
     },
     text,
   },

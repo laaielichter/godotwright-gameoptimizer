@@ -9,6 +9,7 @@ import { buildCostMap, routeFromCostMap } from "./costmap.mjs";
 import { editProjectSettings } from "./fix/settings.mjs";
 import { RUNTIME_DIR } from "./fix/install.mjs";
 import { decodePng } from "./png.mjs";
+import { gitCommit, customMonitors } from "./trend.mjs";
 
 const WITHOUT_GODOT = "The audit, the cost map and every fix work without Godot; only measuring needs it.";
 const GODOT_HINT = `Pass \`godot\` with the path of the Godot 4 binary, or set the GODOT environment variable. ${WITHOUT_GODOT}`;
@@ -264,7 +265,7 @@ const ROUTE_SHAPE = 'A route is {"mode": "stations" or "fly", "stations": [{"pos
 function readRoute(file) {
   let route;
   try {
-    route = JSON.parse(readFileSync(file, "utf8"));
+    route = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
   } catch (e) {
     throw new OptimizerError(`The route ${file} cannot be read: ${e.message}`, ROUTE_SHAPE);
   }
@@ -429,6 +430,10 @@ export async function bench(root, options = {}) {
     // How the run was started, which the probe cannot see: the scene launched (a boot or loading scene can change
     // to another before the end, and the probe reports the scene it ended in) and the --resolution asked for (null:
     // the window the project opens). optimizer_status repeats them for the run after a fix.
+    // The commit the run was measured at, read from .git without running git (null fields without a repository).
+    // Whether the working tree had uncommitted changes is not known, and not guessed.
+    const git = gitCommit(project.root);
+    if (git) report.git = git;
     writeFileSync(out, JSON.stringify({ ...report, label, route: routeFile, launched_scene: scene, requested_resolution: options.resolution ?? null, errors: result.errors }, null, 1));
     return result;
   } finally {
@@ -440,7 +445,22 @@ export async function bench(root, options = {}) {
 
 export function loadReport(project, labelOrFile) {
   const candidates = [labelOrFile, join(stateDir(project), "bench", `${labelOrFile}.json`), join(stateDir(project), "bench", labelOrFile)];
-  for (const c of candidates) if (c && existsSync(c) && c.endsWith(".json")) return { file: resolve(c), report: JSON.parse(readFileSync(c, "utf8")) };
+  for (const c of candidates) {
+    if (!(c && existsSync(c) && c.endsWith(".json"))) continue;
+    // A report that was cut off (a run that was killed, a full disk) or is not a report at all is a clear error,
+    // never a crash: compare, history, report and check all read through here.
+    const shown = /[\\/]/.test(String(labelOrFile)) ? basename(c, ".json") : labelOrFile;
+    let report;
+    try {
+      report = JSON.parse(readFileSync(c, "utf8").replace(/^\uFEFF/, ""));
+    } catch (e) {
+      throw new OptimizerError(`Benchmark report "${shown}" is not valid JSON: ${e.message}`, `${resolve(c)} is damaged or was cut off while it was written: the file is damaged or was cut off while it was written. Measure again with optimizer_bench (same label), or delete it.`);
+    }
+    if (report === null || typeof report !== "object" || Array.isArray(report)) {
+      throw new OptimizerError(`Benchmark report "${shown}" is not a report: it holds ${report === null ? "null" : Array.isArray(report) ? "a list" : `a ${typeof report}`}, not an object.`, `Measure again with optimizer_bench (same label), or delete ${resolve(c)}.`);
+    }
+    return { file: resolve(c), report };
+  }
   const have = existsSync(join(stateDir(project), "bench")) ? readdirSync(join(stateDir(project), "bench")).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)) : [];
   throw new OptimizerError(`No benchmark report "${labelOrFile}".`, have.length ? `Reports here: ${have.join(", ")}.` : "Run optimizer_bench first.");
 }
@@ -724,14 +744,38 @@ function verdictOf({ performance, visual, speed, hitches, unseen }) {
 }
 
 /**
+ * The game's own monitors (Performance.add_custom_monitor) that both runs recorded: average and highest value. What
+ * a higher value means is the game's to say, so a move beyond the noise is "changed", never better or worse.
+ */
+function customRows(a, b, row) {
+  const [ca, cb] = [customMonitors(a), customMonitors(b)];
+  const out = [];
+  for (const name of Object.keys(ca).filter((k) => Object.hasOwn(cb, k)).sort()) {
+    for (const stat of ["avg", "max"]) {
+      const r = row(`custom ${name} (${stat})`, ca[name][stat], cb[name][stat]);
+      if (r) out.push({ ...r, verdict: r.verdict === "same" ? "same" : "changed" });
+    }
+  }
+  return out;
+}
+
+/**
  * Compares a run with a baseline. `performance` judges the frame time percentiles (better, same, worse, or mixed
  * when some got better and others worse); the verdict also weighs the hitches and whether the picture was compared.
  */
-export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit = 2.0 } = {}) {
+export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit = 2.0, allowDifferentHardware = false } = {}) {
   const A = loadReport(project, baseLabel);
   const B = loadReport(project, newLabel);
   const a = A.report;
   const b = B.report;
+  // A report without frame data (a run that measured nothing, a file that is not a benchmark report) has nothing
+  // to judge: a verdict from it would be "no change" whatever happened.
+  for (const [label, r] of [[baseLabel, a], [newLabel, b]]) {
+    const noFrames = r.frames !== undefined && !(r.frames > 0);
+    if (noFrames || typeof r.frame_ms?.p50 !== "number" || !(r.frame_ms.p50 > 0)) {
+      throw new OptimizerError(`Benchmark report "${label}" has no frame data (${noFrames ? "it measured no frames" : "no frame time above 0 in frame_ms.p50"}): there is nothing to compare.`, "Measure again with optimizer_bench (same label).");
+    }
+  }
   // `floor`: a change of at most this much (in the metric's unit) is the same, whatever its percentage.
   const row = (name, x, y, lowerIsBetter = true, floor = 0) => {
     if (typeof x !== "number" || typeof y !== "number") return null;
@@ -765,6 +809,7 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
       row(`primitives ${pass} (avg)`, a.passes?.[pass]?.primitives?.avg, b.passes?.[pass]?.primitives?.avg, true, 1),
       row(`objects ${pass} (avg)`, a.passes?.[pass]?.objects?.avg, b.passes?.[pass]?.objects?.avg, true, 1),
     ]),
+    ...customRows(a, b, row),
   ].filter(Boolean);
   const boundA = frameBound(a);
   const boundB = frameBound(b);
@@ -803,7 +848,15 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
   const sameWindow = !win(a) || !win(b) || win(a) === win(b);
   const sameSetup = a.renderer === b.renderer && JSON.stringify(a.resolution) === JSON.stringify(b.resolution) && sameWindow && a.adapter === b.adapter;
   const warnings = [];
-  if (!sameSetup) warnings.push("The two runs differ in renderer, resolution, window size or GPU: the numbers are not comparable.");
+  const shown = (v) => (v === undefined || v === null ? "unknown" : Array.isArray(v) ? v.join("x") : String(v));
+  const differs = [];
+  if (a.adapter !== b.adapter) differs.push({ what: "GPU", baseline: shown(a.adapter), run: shown(b.adapter) });
+  if (a.renderer !== b.renderer) differs.push({ what: "renderer", baseline: shown(a.renderer), run: shown(b.renderer) });
+  if (JSON.stringify(a.resolution) !== JSON.stringify(b.resolution)) differs.push({ what: "resolution", baseline: shown(a.resolution), run: shown(b.resolution) });
+  if (!sameWindow) differs.push({ what: "window size", baseline: win(a), run: win(b) });
+  const differsText = differs.map((d) => `${d.what} (${d.baseline} and ${d.run})`).join(", ");
+  const notComparable = differs.length > 0 && !allowDifferentHardware;
+  if (!sameSetup) warnings.push(`The two runs differ in renderer, resolution, window size or GPU: the numbers are not comparable.${differsText ? ` They differ in ${differsText}.` : ""}${allowDifferentHardware ? " Judged anyway (allow_different_hardware)." : ""}`);
   if (a.mode && b.mode && a.mode !== b.mode) warnings.push(`The two runs differ in mode (${a.mode} and ${b.mode}): they measured different things, so the numbers are not comparable. Measure again in the baseline's mode.`);
   if (/llvmpipe|lavapipe|swiftshader/i.test(String(b.adapter))) warnings.push("Software renderer: frame times show CPU-side and relative cost, not what a GPU will do. Draw calls, primitives, nodes and memory are exact.");
   if (unseen) warnings.push(`Picture not compared: ${unseen}. To check that the picture stayed the same, measure both runs in stations mode with a display (not headless).`);
@@ -813,7 +866,8 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
     performance,
     visual,
     worst_picture_change_percent: hasPictures ? worstVisual : null,
-    verdict: verdictOf({ performance, visual, speed, hitches: rows.find((r) => r.metric === "hitches"), unseen }),
+    verdict: notComparable ? `not comparable: the runs differ in ${differsText}. Measure both on the same GPU, renderer and resolution, or pass allow_different_hardware (--allow-different-hardware) to judge them anyway` : verdictOf({ performance, visual, speed, hitches: rows.find((r) => r.metric === "hitches"), unseen }),
+    ...(differs.length ? { comparable: !notComparable, differs } : {}),
     frame: frameMoves(a, b, boundA, boundB, { noise, frameVerdict: speed.find((r) => r.metric === "frame_ms p50")?.verdict }),
     metrics: rows,
     stations,

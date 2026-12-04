@@ -1,9 +1,116 @@
 # Changelog
 
-## Unreleased
+## 0.5.2
+
+Fixes from an independent audit of 0.4.0.
+
+- The per-frame script rules no longer hang on a very long line. A script with one long declaration or `for` line
+  could block `audit`, `check`, `plan`, `report` and the whole MCP server for minutes; now it takes well under a
+  second.
+- `size` finds files with the same content even when their names have different lengths. Before, the size of the
+  `.import` file was part of the comparison, so most renamed copies were missed.
+- `plan` gives the `animation` fix a real expected effect and a risk note, and its measure step re-imports.
+- `report --format html` no longer fails when the latest run has no frame data. It shows a "Not compared" note, like
+  the Markdown report.
+- `report --format html` embeds only real PNG files from the bench folder. A screenshot that is a link, or a file
+  that is not a PNG, is left out, so a link cannot pull a file from elsewhere into the page.
+- `check` prints file names, run labels and reasons on one line each. A file name with a line break can no longer
+  start a GitHub workflow command (such as a fake `::error`) in the CI log.
+- `doctor` puts paths in single quotes in the fix commands it prints, so pasting a fix never runs `$(...)` or
+  backticks from a folder name.
+- `check` with `regression_percent_max` judges the run you name with `run`, also when you give its `.json` file.
+- `check` checks the `junit` and `summary` files before it writes anything, so a refused output really leaves
+  nothing written (no SARIF file, no new baseline).
+- `size --pack` counts converted scenes and resources (`.godot/exported/...`) in the folder of their source.
+- `size` with an offset past the end says so, instead of printing an impossible range.
+- The `ci-setup` and `ci-budget` prompts name the project relative to the repository root in the CI command, not
+  the local absolute path.
+- Docs: SECURITY.md lists the files `check` and `report --write` really write; the 0.4.0 notes count 29 new rules,
+  not 24; `npm version` now also updates the version on the website.
+
+## 0.5.1
+
+Release pipeline only: this version is published to npm by the release workflow with trusted publishing. No code changes.
+
+## 0.5.0
+
+### New tool
+
+- `optimizer_experiment` (`experiment`): the measured loop with the judgement built in. It copies the project,
+  applies the plan's fixes one at a time, measures each state several times and keeps a fix only when a metric is
+  significantly better and none is significantly worse; the rest is undone on the copy. The project itself is not
+  changed: the result is the evidence per fix (median before and after, the Hodges-Lehmann confidence interval,
+  the exact Mann-Whitney p, the run-to-run noise, the smallest effect the runs could show) and the `optimizer_fix`
+  calls that apply what was kept. `--samples` replays recorded runs, so the loop also runs without Godot and in CI
+  from artifacts. `--action judge` gives the same verdict for any two groups of runs, such as a change you made
+  yourself (exit code 1 on a regression); `--action measure` records a set; `--action status` lists experiments.
+  Guide: [docs/experiments.md](docs/experiments.md).
+- New MCP prompt `prove-fixes`.
+
+## 0.4.0
+
+Build size without Godot, 29 new audit rules, CI outputs, a run trend, an HTML report, and a hardening pass over
+the fixes, the parsers and the MCP server.
+
+### New tools
+
+- `optimizer_size` (`size`): what your build weighs by type and folder, the largest files, the same content shipped
+  twice and shipped files nothing refers to, from the project (per export preset) or from an exported `.pck`. Each
+  large item names the call that shrinks it. No Godot needed.
+- `optimizer_doctor` (`doctor`): checks the machine and the project before you start (Node, Godot and its version,
+  display and GPU, runtime kit, import cache, export presets, write access), each with the command that fixes it.
+- `optimizer_plan` (`plan`): the audit's plan as a task list with the exact call, expected effect, risk and measure
+  step per fix; `--format markdown` gives a checklist for a pull request.
+
+### Agents and CI
+
+- Size budgets in `gameoptimizer.json` (`size_mb_max`, `size_textures_mb_max`, `size_audio_mb_max`,
+  `largest_file_mb_max`) make `check` fail when the build grows, naming the largest files.
+- `check` writes JUnit XML (`junit`), GitHub annotations (`annotations`) and a Markdown job summary (`summary`).
+- Benchmark runs record their git commit. `history --trend` shows the slope per metric and the run where it jumped;
+  the budget `regression_percent_max` fails a run that is worse than the median of earlier comparable runs.
+- `report --format html`: one self-contained page with a sortable findings table, the cost map as a heat map,
+  sparklines of the runs and screenshots.
+- Your game's own `Performance` custom monitors appear in bench reports and comparisons and can have budgets
+  (`custom` in `gameoptimizer.json`).
+- New MCP prompts `size-diet` and `ci-setup`, and resources for the size report and the trend.
+
+### New rules and fixes
+
+- 2D textures drawn at half their pixel size or less, with the video memory a cap would save
+  (`textures/oversized-for-display`); `fix textures --fit-display` caps the ones only stretched TextureRects draw.
+- New fix `animation`: turns the import's animation optimizer back on for animated models (`--compress` also
+  compresses them).
+- Per-frame script rules: `queue_redraw()` every frame, a RichTextLabel rebuilt every frame, untyped arithmetic in
+  hot loops, a scene instantiated every frame without a pool.
+- Physics: contact monitoring on many rigid bodies, concave shapes on moving bodies.
+- Particles: visibility boxes the particles leave, areas too large to cull, heavy CPUParticles.
+- Fonts: large preloads, many sizes or large Label3D text without MSDF, oversampling, huge fonts at startup.
+- UI: deep container nesting, many wrapping labels, clipping groups over large subtrees, stacked full-screen
+  translucent layers.
+- Settings: input accumulation off, low processor mode for applications, over 120 physics ticks, no frame cap on
+  mobile.
+- Target `web`: download size, files too large for a browser, uncompressed audio, threads that need cross-origin
+  isolation, missing texture formats.
 
 ### Fixed
 
+- Unknown tool inputs are refused with a "did you mean" hint instead of being ignored: a misspelt `dryRun` used to
+  write files.
+- A fix that fails while writing puts every file back and leaves no journal entry.
+- Fixes no longer write through a symbolic link that leads outside the project, and a dry run refuses a scene
+  outside the project as the real run does.
+- Script rules stay fast on very long lines (a 200 KB line reads in under a second).
+- Scripts in `tools/`, `test/` and `qa/` are audited; test suites, editor scripts and addons are skipped and counted
+  in `skipped`. The audit reports `truncated` and `unreadable` files instead of passing over them.
+- `compare`, `history` and `report` handle damaged reports without crashing. `compare` says "not comparable" for
+  runs on different hardware (`allow_different_hardware` overrides) and refuses reports without frame data.
+- Numeric inputs enforce their ranges and whole numbers; hexadecimal is rejected.
+- `check` no longer overwrites project files or foreign files with SARIF or the baseline.
+- Files with a UTF-8 byte order mark are read correctly; an empty or binary `project.godot` is an error.
+- A lambda only stored or connected in `_process` is no longer flagged as per-frame work.
+- MCP: descriptions under 1000 characters, shorter text for large answers, paged cost map cells (`limit`,
+  `offset`), answers of cancelled calls dropped, stable error codes.
 - `textures --limit` (and `limit` over MCP) must be a whole number of at least 1. Before, `--limit -1` quietly left
   out the smallest texture and `--limit 2.5` was cut to 2. Thanks to @Beehtrix! (#34, #37)
 - `demo` (and `optimizer_demo` over MCP) refuses counts, a map size and a texture size it cannot write: `--trees`,

@@ -43,7 +43,8 @@ for (const t of EXTRA) {
 // A value as the input's type: a number that is not one, or a boolean other than true/false, stays the string it
 // was, so validateArgs names the option and the value.
 function typed(def, v) {
-  if (def?.type === "number" || def?.type === "integer") return v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : v;
+  // Decimal numbers only: Number() would also read "0x10" as 16 and "0b11" as 3.
+  if (def?.type === "number" || def?.type === "integer") return /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*$/.test(v) && Number.isFinite(Number(v)) ? Number(v) : v;
   if (def?.type === "boolean") return v === "true" ? true : v === "false" ? false : v;
   return def?.type === "array" ? v.split(",") : v;
 }
@@ -114,6 +115,12 @@ function text(command, r, tool) {
     }
     L.push(`  textures: ${r.textures.count}, about ${r.textures.vram_mb} MB of VRAM`);
     L.push(`  score ${r.score}/100   high ${r.counts.high}  medium ${r.counts.medium}  low ${r.counts.low}`, "");
+    // What was not read, so a gap is never mistaken for a clean bill.
+    for (const s of r.skipped?.reasons ?? []) L.push(`  skipped ${s.count} script${s.count === 1 ? "" : "s"}: ${s.reason} (${s.examples.slice(0, 3).join(", ")}${s.count > 3 ? ", ..." : ""})`);
+    if (r.truncated) L.push(`  truncated: ${r.truncated.note}`);
+    for (const u of (r.unreadable ?? []).slice(0, 10)) L.push(`  unreadable: ${u.file}: ${u.reason}`);
+    if ((r.unreadable?.length ?? 0) > 10) L.push(`  unreadable: and ${r.unreadable.length - 10} more (--json lists them)`);
+    if (r.skipped || r.truncated || r.unreadable) L.push("");
     for (const f of r.findings) {
       L.push(`${sev[f.severity]} ${f.title}   [${f.id}]`);
       L.push(`       ${f.detail}`);
@@ -140,7 +147,7 @@ function text(command, r, tool) {
     L.push(`${r.run} against ${r.baseline}: ${r.verdict}`, `performance: ${r.performance}   picture: ${r.visual}${r.worst_picture_change_percent != null ? ` (worst station ${r.worst_picture_change_percent}% of pixels changed)` : ""}`);
     if (r.frame?.text) L.push(`frame: ${r.frame.text}`);
     L.push("");
-    for (const m of r.metrics) L.push(`  ${m.metric.padEnd(26)} ${String(m.before).padStart(12)} -> ${String(m.after).padStart(12)}  ${(m.change_percent > 0 ? "+" : "") + m.change_percent}%  ${m.verdict}`);
+    for (const m of r.metrics) L.push(`  ${m.metric.padEnd(26)} ${String(m.before).padStart(12)} -> ${String(m.after).padStart(12)}  ${m.change_percent === null || m.change_percent === undefined ? (m.before === 0 ? "from 0" : "-") : `${(m.change_percent > 0 ? "+" : "") + m.change_percent}%`}  ${m.verdict}`);
     for (const w of r.warnings) L.push("", `note: ${w}`);
     return L.join("\n");
   }
@@ -192,7 +199,7 @@ export async function main(argv) {
     const result = await tool.handler(applyDefaults(tool, validateArgs(tool, args)));
     process.stdout.write((json ? JSON.stringify(result, null, 2) : text(command, result, tool)) + "\n");
     if (typeof tool.exitCode === "function") return tool.exitCode(result);
-    if (command === "compare" && result.performance === "worse") return 1;
+    if (command === "compare" && (result.performance === "worse" || result.comparable === false)) return 1;
     return 0;
   } catch (e) {
     if (e instanceof OptimizerError) {

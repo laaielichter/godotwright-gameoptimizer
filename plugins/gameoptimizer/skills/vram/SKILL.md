@@ -28,8 +28,15 @@ Work on $ARGUMENTS (or what the user named). Project: `${user_config.project}` f
   mipmaps; `size_limit` also caps the size in pixels, and never raises a lower cap that is set. With `target: "mobile"`
   the audit reports textures over 2048 px (`target/mobile-texture-size`), and the plan passes `size_limit: 2048` when
   they are imported textures on 3D materials (a DDS or KTX file has no import settings: export it again smaller). It
-  edits `.import` files: bench with `reimport: true`. 2D textures are left alone. Look at the screenshots in
+  edits `.import` files: bench with `reimport: true`. 2D textures are left alone unless you pass `fit_display` (below). Look at the screenshots in
   `optimizer_compare`: UI textures and pixel art must stay sharp.
+- 2D textures drawn much smaller than their pixel size (`textures/oversized-for-display`: source size, largest
+  displayed size and the VRAM a cap saves): `optimizer_fix {fix: "textures", fit_display: true}` writes
+  `process/size_limit` for the images that only stretched TextureRects draw. Sprites draw a texture at its own size,
+  so those are listed for resizing (and rescaling the node) instead:
+  `optimizer_explain {topic: "texture-display-size"}` says how.
+- Animated models imported with the animation optimizer off (`animation/import-unoptimized`):
+  `optimizer_fix {fix: "animation"}`, then bench with `reimport: true`.
 - Textures inside `.glb` files (`textures/embedded-in-models`): models that share a texture each carry a copy, so
   the same pixels are in VRAM several times. Export shared textures as files next to the models; no fix does this.
 - Long music and ambience in WAV: `optimizer_fix {fix: "audio"}` compresses WAV files of at least `min_seconds`

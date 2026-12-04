@@ -25,10 +25,14 @@ A call without `project` uses `$GAMEOPTIMIZER_PROJECT`, else the current folder.
    renderer)` or `unknown (headless)`: trust draw calls, nodes and memory, not the milliseconds.
 3. For each plan step, in order: `optimizer_fix {project, fix, ...}`. Then `optimizer_bench {label: "<fix>"}` and
    `optimizer_compare {run: "<fix>"}`. Pass `reimport: true` to the bench after `textures`, `lods` or `audio`.
+   The same goes for `animation` (the import's animation optimizer back on for animated models; `compress: true`
+   also compresses them, which is lossy) and for `textures` with `fit_display: true` (a size cap for 2D textures that
+   only stretched TextureRects draw, see `textures/oversized-for-display`).
 4. Verdict "improvement, picture unchanged": keep it and commit. "regression": `optimizer_undo`. "mixed" or "more
    hitches": look at the hitches, then tune or undo. "the picture changed": look at the screenshots in `shots`, then
    keep, tune (`pixels`, `load_radius`, `far_radius`) or undo. "the picture was not compared": measure both runs in
-   `stations` mode with a display before you keep it.
+   `stations` mode with a display before you keep it. "not comparable": the runs differ in GPU, renderer or
+   resolution; measure again like the baseline (`allow_different_hardware: true` judges them anyway).
    `frame.text` of the comparison says which part of the frame the fix moved. When it says that part did not limit
    the frame, the next fix should cut the part it names.
 5. To undo explicitly, call `optimizer_undo {project, id?: number}`. Omit `id` to undo the latest
@@ -38,7 +42,20 @@ A call without `project` uses `$GAMEOPTIMIZER_PROJECT`, else the current folder.
 6. For findings without a fix, call `optimizer_explain {topic: "<finding id>"}` and change the code or content
    yourself. Re-run the audit: the finding should be gone.
 
-`optimizer_history {project}` lists every run against the baseline.
+`optimizer_experiment {project}` runs steps 2 to 4 with proof: it copies the project, applies the plan's fixes one
+at a time, measures each state 5 times (`runs`) and keeps a fix only when a metric is significantly better and none
+is significantly worse; the rest is undone on the copy, and your project is not changed. Read each step's
+`decision`, `reason` and `metrics` (change, confidence interval, p, noise), then apply what was kept with the calls
+in `patch.apply`. Name structural fixes to try them: `optimizer_experiment {project, fixes: ["instancing"]}`. Without
+Godot, replay runs recorded elsewhere: `optimizer_experiment {project, samples: "<folder>"}`. For a change of your
+own: `optimizer_experiment {project, action: "measure", set: "before"}`, change one thing, measure `set: "after"`,
+then `optimizer_experiment {project, action: "judge"}`. "no significant change" means take it back or measure more
+runs, not keep it.
+
+`optimizer_history {project}` lists every run against the baseline; `optimizer_history {project, trend: true}` adds
+the slope per metric and the run (and git commit) where it jumped. `optimizer_plan {project}` gives the plan as a
+checklist with every call (`format: "markdown"` for a pull request). `optimizer_doctor {project}` checks the machine
+first: Node, Godot, a display, the import cache, export presets.
 
 ## Worlds built from code, and games that are a .pck
 
@@ -102,7 +119,13 @@ The API of every script is in `addons/gameoptimizer/README.md` after `install`.
 Budgets go in `gameoptimizer.json` at the project root (`budgets`, `ignore`, `target`). `optimizer_check {project}`
 judges them (exit code 1 on a fail); `optimizer_check {project, save_baseline: true}` writes
 `gameoptimizer.baseline.json` to commit, and `new_only: true` then fails only on new findings. `sarif` writes the
-findings for GitHub code scanning. `optimizer_report {project}` gives a pull request the same as Markdown.
+findings for GitHub code scanning. `optimizer_report {project}` gives a pull request the same as Markdown
+(`format: "html"` for one self-contained page). `junit`, `annotations` and `summary` are the outputs for a CI job.
+
+`optimizer_size {project}` reports what the build weighs by type and folder, the largest files, duplicates and
+shipped files nothing refers to, each large item with the call that shrinks it (`optimizer_size {pack}` reads an
+exported .pck). Budgets `size_mb_max`, `size_textures_mb_max`, `size_audio_mb_max` and `largest_file_mb_max` keep it
+small; `regression_percent_max` fails a run that is worse than the median of the runs before it.
 
 ## Report to the user
 

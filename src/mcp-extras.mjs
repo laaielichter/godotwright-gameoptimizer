@@ -1,9 +1,16 @@
 // MCP resources, prompts and completions: the guides an agent can read before it starts, the explain topics as
 // documents, and the optimization loops as prompts that spell out each tool call. mcp.mjs serves them.
 import { readFileSync } from "node:fs";
+import { isAbsolute, relative, resolve } from "node:path";
+import { gitRoot } from "./config.mjs";
 import { EXPLAIN, resolveExplain } from "./explain.mjs";
 import { TARGETS } from "./audit.mjs";
-import { toolByName } from "./tools.mjs";
+import { toolByName, defaultProject } from "./tools.mjs";
+import { Project } from "./project.mjs";
+import { sizeReport } from "./size.mjs";
+import { sizeText } from "./tools/size.mjs";
+import { trend, trendText } from "./trend.mjs";
+import { benchRuns } from "./tools/history.mjs";
 
 const MD = "text/markdown";
 const EXPLAIN_PREFIX = "gameoptimizer://explain/";
@@ -36,6 +43,23 @@ const GUIDES = [
   { uri: "gameoptimizer://guide/skill", name: "guide-skill", title: "Skill: optimizing a Godot game", description: "The gameoptimizer agent skill (SKILL.md): the loop, worlds built from code and .pck games, choosing parameters.", read: () => packageFile("skills/gameoptimizer/SKILL.md") },
   { uri: "gameoptimizer://runtime/api", name: "runtime-api", title: "Runtime kit API", description: "The GDScript kit that optimizer_fix install adds: GOQuality, GOGovernor, GOStreamer, GOSpawnQueue, GOPrewarm, GOLod, GOWorldPolicy, GOProbe.", read: () => packageFile("runtime/addons/gameoptimizer/README.md") },
 ];
+
+// Live documents of the project the server works on ($GAMEOPTIMIZER_PROJECT, else the folder it was started in).
+// A resource has no arguments, so another project is asked for with the tools (optimizer_size, optimizer_history).
+// File names are the project's: a backtick in one must not end the code block.
+const fence = (text) => "```text\n" + text.replace(/`/g, "'") + "\n```\n";
+function projectDoc(title, build) {
+  try {
+    const project = new Project(defaultProject());
+    return `# ${title}\n\n${fence(build(project))}`;
+  } catch (e) {
+    return `# ${title}\n\nNot available: ${e?.message ?? e}\n\nThis document reads the project in $GAMEOPTIMIZER_PROJECT, else the folder the server was started in. For another project call the tool with \`project\`.\n`;
+  }
+}
+GUIDES.push(
+  { uri: "gameoptimizer://project/size", name: "project-size", title: "Build size of the current project", description: "The size report of the project the server works on ($GAMEOPTIMIZER_PROJECT, else its start folder), made when it is read: MB by type and folder, the largest files, duplicates. The same as optimizer_size.", read: () => projectDoc("Build size", (p) => sizeText(sizeReport(p, {}))) },
+  { uri: "gameoptimizer://project/trend", name: "project-trend", title: "Benchmark trend of the current project", description: "The trend of that project's benchmark runs: per metric the last runs, the slope, the best and worst run and where it jumped. The same as optimizer_history with trend.", read: () => projectDoc("Benchmark trend", (p) => trendText(trend(benchRuns(p), {}))) },
+);
 
 // A finding list entry that ends in "/" stands for every id that starts with it.
 const idList = (findings) => (findings ?? []).map((f) => (f.endsWith("/") ? `\`${f}*\`` : `\`${f}\``)).join(", ");
@@ -87,6 +111,14 @@ function call(tool, args) {
 
 // A path as one shell word, for the command line in the CI prompt.
 const shellWord = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+/** The project as a CI job names it: relative to the repository root it is checked out from ("." at the root). A
+ * local absolute path does not exist on a runner. Without a repository the path is kept. */
+function ciPath(p) {
+  if (typeof p !== "string" || !isAbsolute(p)) return p;
+  const root = gitRoot(p);
+  if (!root) return p;
+  return relative(root, resolve(p)).split("\\").join("/") || ".";
+}
 
 const projectArg = { name: "project", title: "Project", description: "Folder of the Godot project (the one with project.godot), or a path inside it.", required: true };
 // The budgets of the ci-budget example (exported so the test holds them against optimizer_check's schema).
@@ -184,9 +216,55 @@ function ciText({ project: p }) {
 2. Write the budgets into gameoptimizer.json at the project root, for example \`${JSON.stringify({ budgets: CI_EXAMPLE })}\`.${lists}
 3. ${call("optimizer_check", { project: p, save_baseline: true })}: records today's findings in gameoptimizer.baseline.json at the project root. Commit it next to gameoptimizer.json: with "new_only" the findings budgets then count only findings that are not in it.
 4. ${call("optimizer_check", { project: p, new_only: true })}: pass or fail per budget, with value and limit. Fix or loosen what fails before CI enforces it.
-5. In CI: \`npx -y github:laaielichter/godotwright-gameoptimizer check ${shellWord(p)} --new-only --sarif gameoptimizer.sarif\` exits 1 when a budget fails (the same as ${call("optimizer_check", { project: p, new_only: true, sarif: "gameoptimizer.sarif" })}). Upload the SARIF file with github/codeql-action/upload-sarif, so the findings show as code scanning alerts on the pull request.
+5. In CI: \`npx -y github:laaielichter/godotwright-gameoptimizer check ${shellWord(ciPath(p))} --new-only --sarif gameoptimizer.sarif\` exits 1 when a budget fails (the same as ${call("optimizer_check", { project: p, new_only: true, sarif: "gameoptimizer.sarif" })}). Upload the SARIF file with github/codeql-action/upload-sarif, so the findings show as code scanning alerts on the pull request.
 `;
 }
+
+function sizeDietText({ project: p, preset }) {
+  return `Shrink the build of the Godot 4 project at ${p}${preset ? `, export preset ${preset}` : ""}. Download size, install size and load time follow the bytes that ship. Needs no Godot until a re-import.
+
+1. ${call("optimizer_size", { project: p, preset })}: MB by type (textures, audio, models, scenes, scripts, shaders, fonts, other) and by folder, the largest files, files with the same content shipped twice (\`duplicates\`) and shipped files nothing refers to (\`unreferenced\`). Sizes marked \`estimated\` come from the .import settings because the project is not imported yet: ${call("optimizer_import", { project: p })} (needs Godot) makes them real.
+2. Files nothing refers to: ${call("optimizer_unused", { project: p, exclude_filter: true })}. Review the list, then delete with git or add the exclude_filter it returns to the export presets. Paths built at run time are kept; read its caveats.
+3. Duplicates: keep one file of each group and point the scenes and scripts at it.
+4. For each large item, run its \`next\` call. Large textures: ${call("optimizer_fix", { project: p, fix: "textures", size_limit: 2048, dry_run: true })}, then without dry_run. Long uncompressed WAV files: ${call("optimizer_fix", { project: p, fix: "audio", dry_run: true })}, then without dry_run. Both change .import files: re-import (${call("optimizer_import", { project: p })}) before you size again.
+5. ${call("optimizer_size", { project: p, preset })} again: compare \`total_mb\` and the types you worked on. After an export, ${call("optimizer_size", { pack: "<game.pck>" })} reads the real bytes from the pack.
+6. Keep it small: budgets in gameoptimizer.json, for example \`${JSON.stringify({ budgets: SIZE_EXAMPLE })}\` (set each a little above today's value), judged by ${call("optimizer_check", { project: p })}; a failing size budget names its largest files.
+
+Report the size before and after by type, what was removed or compressed, and what is left that is large and why it stays.
+`;
+}
+
+function ciSetupText({ project: p }) {
+  const cli = `npx -y github:laaielichter/godotwright-gameoptimizer check ${shellWord(ciPath(p))}`;
+  return `Set up a CI job for the Godot 4 project at ${p} that fails a pull request which makes the game slower or larger, and shows why on the pull request itself.
+
+1. ${call("optimizer_doctor", { project: p })}: the environment first (Node, Godot, the import cache, export presets, .gitignore). Fix what fails; warnings about Godot or a display only matter for measured budgets.
+2. Budgets: follow the ci-budget prompt (${call("optimizer_audit", { project: p })} and ${call("optimizer_size", { project: p })} give today's numbers), write them into gameoptimizer.json, then ${call("optimizer_check", { project: p, save_baseline: true })} and commit gameoptimizer.json and gameoptimizer.baseline.json.
+3. The job, for GitHub Actions (.github/workflows/gameoptimizer.yml): check out the repository, set up Node 20 or newer, then run
+
+       ${cli} --new-only --annotations --summary github --junit gameoptimizer-junit.xml --sarif gameoptimizer.sarif
+
+   It exits 1 when a budget fails. \`--annotations\` prints ::error and ::warning commands, so failed budgets and findings show on the changed files (at most 10 per level); \`--summary github\` appends a Markdown table to the job summary ($GITHUB_STEP_SUMMARY); \`--junit\` writes one test case per budget and per finding rule for a test reporter; \`--sarif\` is for github/codeql-action/upload-sarif (code scanning alerts). Add the upload steps with \`if: always()\` so they also run when the check fails. Over MCP, with the summary in a file: ${call("optimizer_check", { project: p, new_only: true, annotations: true, summary: "gameoptimizer-summary.md", junit: "gameoptimizer-junit.xml", sarif: "gameoptimizer.sarif" })}.
+4. Other CI systems: use \`--junit\` (GitLab, Jenkins and Azure DevOps read JUnit XML) and \`--summary\` with a file for a Markdown artifact; leave \`--annotations\` out.
+5. Measured budgets (frame time, draw calls, regression_percent_max against the median of the runs before) need a runner with Godot 4, and a GPU for milliseconds you can trust: run \`bench\` before \`check\` and pass \`--require-measured\`, so a job that forgot to measure fails. Keep .gameoptimizer/bench between jobs (a cache) for the trend: ${call("optimizer_history", { project: p, trend: true })}.
+6. Run the command once locally, show the user the result, and commit the workflow.
+`;
+}
+
+function experimentText({ project: p }) {
+  return `Optimize the Godot 4 project at ${p} with proof: every change is measured several times, and only a change the runs show to be a win is kept. Never keep a fix because it should help.
+
+1. ${call("optimizer_doctor", { project: p })}: Godot, a display and a GPU decide how you measure. With Godot, go on with step 2. Without it, measure elsewhere (a CI job with a GPU), bring the folder .gameoptimizer/experiments/<name>/samples back, and replay it: ${call("optimizer_experiment", { project: p, samples: "<folder of recorded sample sets>" })}.
+2. ${call("optimizer_plan", { project: p })}: the fixes the audit proposes. Then ${call("optimizer_experiment", { project: p })}: it copies the project (the original is not changed), applies the plan's fixes one at a time, measures each state 5 times and keeps a fix only when a metric is significantly better and none is significantly worse; the others are undone on the copy. Structural fixes are tried only when named: ${call("optimizer_experiment", { project: p, fixes: ["instancing", "partition"], name: "structural" })}.
+3. Read the result per step: decision (kept, reverted, skipped), reason, and per metric the change, its confidence interval, p and the run-to-run noise. "no significant change" names the smallest change the runs could have shown: when you expect less than that, measure more (runs up to 50) instead of keeping it on faith. A note that says the runs are too few to be significant means exactly that.
+4. Apply what was kept: the calls in patch.apply, in order, each an optimizer_fix on the project (for example ${call("optimizer_fix", { project: p, fix: "settings" })}). Show the user report.md of the experiment (${call("optimizer_experiment", { project: p, action: "status", name: "experiment", format: "markdown" })}).
+5. A change of your own (a script, a scene, a shader): measure before, change one thing, measure after, and let the same statistics decide: ${call("optimizer_experiment", { project: p, action: "measure", set: "before" })}, then ${call("optimizer_experiment", { project: p, action: "measure", set: "after" })}, then ${call("optimizer_experiment", { project: p, action: "judge" })}. On "regression" or "no significant change" take the change back. In CI the judge command exits 1 on a regression: runs of the main branch as before, runs of the pull request as after.
+6. On a machine without a GPU the frame times come from a software renderer: trust the counts (draw calls, primitives, nodes, memory), which are exact, and treat milliseconds as relative.
+`;
+}
+
+/** The budgets of the size-diet example (a test holds them against optimizer_check's schema). */
+export const SIZE_EXAMPLE = { size_mb_max: 500, size_textures_mb_max: 300, largest_file_mb_max: 50 };
 
 export const PROMPTS = [
   { name: "optimize", title: "Optimize a Godot project", description: "The whole measured loop: audit, baseline benchmark, one fix at a time with a benchmark and a comparison after each, keep or undo, then the manual findings.", arguments: [projectArg, { name: "target", title: "Target", description: `Hardware the game ships on: ${TARGETS.join(", ")} (default desktop).` }], text: optimizeText },
@@ -194,6 +272,9 @@ export const PROMPTS = [
   { name: "reduce-vram", title: "Reduce video memory", description: "The texture report, the textures fix with a re-import, and a benchmark comparison of texture and video memory.", arguments: [projectArg], text: vramText },
   { name: "optimize-for-mobile", title: "Optimize for mobile", description: "Audit for mobile hardware, the mobile project settings, the plan's fixes measured on the Mobile renderer, and quality tiers for phones.", arguments: [projectArg], text: mobileText },
   { name: "ci-budget", title: "Performance budgets in CI", description: "Budgets in gameoptimizer.json, a saved baseline so only new problems fail, optimizer_check in CI and SARIF for code scanning.", arguments: [projectArg], text: ciText },
+  { name: "size-diet", title: "Shrink the build", description: "The size report, files nothing refers to, duplicates, the texture and audio fixes for the largest items, and size budgets that keep it small.", arguments: [projectArg, { name: "preset", title: "Export preset", description: "Name of the export preset to size (default: the first one)." }], text: sizeDietText },
+  { name: "ci-setup", title: "Set up the CI job", description: "A CI job around optimizer_check: the pre-flight, budgets, and its outputs for a pull request: annotations, a job summary, JUnit XML and SARIF.", arguments: [projectArg], text: ciSetupText },
+  { name: "prove-fixes", title: "Keep only proven fixes", description: "The experiment loop: the plan's fixes tried one at a time on a copy, each measured several times and kept only when the runs show a significant win and no regression; the same verdict for a change of your own, and a replay of recorded runs where there is no Godot.", arguments: [projectArg], text: experimentText },
 ];
 
 /** The arguments as strings, checked against the prompt's list: unknown, non-string or missing required ones are refused. */

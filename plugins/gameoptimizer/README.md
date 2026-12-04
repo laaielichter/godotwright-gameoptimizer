@@ -20,8 +20,9 @@ In Claude Code:
 
 - **The MCP server** with every `optimizer_*` tool: `optimizer_status`, `optimizer_audit`, `optimizer_costmap`,
   `optimizer_census`, `optimizer_textures`, `optimizer_unused`, `optimizer_fix`, `optimizer_undo`, `optimizer_bench`,
-  `optimizer_compare`, `optimizer_history`, `optimizer_check`, `optimizer_report`, `optimizer_import`,
-  `optimizer_explain` and `optimizer_demo`, with MCP resources and prompts. See the
+  `optimizer_compare`, `optimizer_experiment`, `optimizer_history`, `optimizer_check`, `optimizer_report`, `optimizer_size`,
+  `optimizer_plan`, `optimizer_doctor`, `optimizer_import`, `optimizer_explain` and `optimizer_demo`, with MCP
+  resources and prompts. See the
   [tool list](https://github.com/laaielichter/godotwright-gameoptimizer#tools).
 - **Skills Claude uses on its own** when the work calls for them, or that you start yourself:
   - `/gameoptimizer:optimize`: the measured loop (audit, baseline, one fix at a time, compare, keep or undo);

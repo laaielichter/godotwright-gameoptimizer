@@ -98,6 +98,16 @@ in a subfolder of the repository, replace `.` with that folder: SARIF paths star
 (`--sarif-root` names another root). A repository with two Godot projects needs one `category` per project in
 upload-sarif.
 
+Without code scanning, `--annotations` prints GitHub `::error` and `::warning` commands (failed budgets and findings
+on the changed files, 10 per level), `--summary github` appends a Markdown table to the job summary, and
+`--junit gameoptimizer-junit.xml` writes JUnit XML for GitLab, Jenkins or a test reporter
+(`optimizer_check {project, junit, annotations, summary}` over MCP). `optimizer_doctor {project}` checks the runner
+first. Size budgets (`size_mb_max`, `size_textures_mb_max`, `size_audio_mb_max`, `largest_file_mb_max`) need no
+Godot: `optimizer_size {project}` gives today's numbers. `regression_percent_max` fails a run that is worse than the
+median of the last `regression_runs` runs measured the same way. To judge a pull request on repeated runs instead
+of one, give the runs of the main branch and of the pull request to
+`optimizer_experiment {project, action: "judge", before, after}`: it exits 1 on a significant regression.
+
 "Export all resources" packs `.json` files, so `gameoptimizer.json` and `gameoptimizer.baseline.json` go into the
 game too (a few KB): add `gameoptimizer*.json` to the export preset's exclude filter.
 
@@ -105,7 +115,8 @@ game too (a few KB): add `gameoptimizer*.json` to the export preset's exclude fi
 
 `optimizer_report {project}` returns the audit score, the top findings, the plan, the journal of fixes and the
 benchmark history as Markdown for a pull request description; `write: true` also saves `.gameoptimizer/report.md`.
-`optimizer_history {project}` gives the same runs as JSON.
+`optimizer_history {project}` gives the same runs as JSON. `optimizer_report {project, format: "html"}` is the same
+report as one self-contained page to keep as a build artifact.
 
 Before you finish, run `optimizer_check {project}` once yourself and show the user the result: which budgets pass,
 which fail, and by how much.

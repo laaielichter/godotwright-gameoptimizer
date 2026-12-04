@@ -15,7 +15,7 @@ When a Godot game is slow, stutters, judders, loads slowly or uses too much memo
    every later run. `bound.text` says what the frame waits for (GPU, CPU rendering, scripts, physics, vsync, or
    unknown with the reason); `bound.fixes` are the plan steps that matter most for it.
 4. One plan step at a time: `optimizer_fix {project, fix}` (`dry_run: true` first when unsure), then
-   `optimizer_bench {project, label: "<fix>"}` (`reimport: true` after `textures`, `lods` or `audio`) and
+   `optimizer_bench {project, label: "<fix>"}` (`reimport: true` after `textures`, `lods`, `animation` or `audio`) and
    `optimizer_compare {project, run: "<fix>"}`.
 5. Keep the fix only when the verdict is "improvement, picture unchanged"; on a regression `optimizer_undo {project}`.
    On "mixed" or "more hitches", look at the hitches, then tune or undo. Commit before `instancing`, `partition` and
@@ -27,6 +27,11 @@ A world built from code, or a game that is only a `.pck`: `optimizer_census {pro
 `optimizer_fix {fix: "policy"}`. Memory: `optimizer_textures {project}`. Files nothing uses:
 `optimizer_unused {project}`. CI budgets and SARIF: `optimizer_check {project}` with budgets in `gameoptimizer.json`.
 A Markdown summary for a pull request: `optimizer_report {project}`.
+The loop with proof, on a copy: `optimizer_experiment {project}` tries the plan's fixes one at a time, measures each
+several times and keeps only significant wins (`samples` replays recorded runs without Godot;
+`action: "judge"` judges two groups of runs of your own change).
+What the build weighs: `optimizer_size {project}`. The plan as a checklist: `optimizer_plan {project}`. Is this
+machine ready: `optimizer_doctor {project}`.
 
 On a machine without a GPU the milliseconds come from a software renderer, and the bound is `unknown (software
 renderer)`: trust draw calls, primitives, nodes and memory, and say that the frame times are relative. Never keep a

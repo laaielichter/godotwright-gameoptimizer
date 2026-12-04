@@ -20,7 +20,7 @@ The loop:
    reason). `bound.fixes` are the plan steps that matter most for it, and the audit's plan marks them `matters`.
 3. One `optimizer_fix` at a time, in the plan's order. Use `dry_run` first when unsure.
 4. `optimizer_bench` with a new label, then `optimizer_compare`. After the `textures`, `lods` or `audio` fix pass
-   `reimport: true`. `frame.text` of the comparison says which part of the frame the fix moved; when that part did
+   `reimport: true` (also after `animation`, which turns the import's animation optimizer back on). `frame.text` of the comparison says which part of the frame the fix moved; when that part did
    not limit the frame, the next fix should cut the part it names.
 5. Keep the fix only when the verdict is "improvement, picture unchanged". On "regression", run `optimizer_undo` or
    tune the fix (`pixels`, `cell_size`, `load_radius`) and try again. On "mixed" (faster at p50 but slower in the
@@ -31,6 +31,16 @@ The loop:
 7. To keep it fast: budgets in `gameoptimizer.json` and `optimizer_check` in CI (exit code 1 on a fail, `sarif` for
    code scanning, `save_baseline` and `new_only` so only new findings fail). `optimizer_report` gives a pull request
    the audit, the fixes and the runs as Markdown; `optimizer_history` lists every run against the baseline.
+   `optimizer_size` reports what the build weighs (size budgets keep it small), `optimizer_plan` gives the plan as a
+   checklist, and `optimizer_doctor` checks the machine before the loop starts. In CI, `optimizer_check` also writes
+   `junit`, `annotations` and a `summary`.
+
+Steps 2 to 5 in one call: `optimizer_experiment` copies the project, applies the plan's fixes one at a time,
+measures each state several times and keeps a fix only when the runs show a significant win and no significant
+regression (the rest is undone on the copy; your project is not changed). Apply what it kept with the calls in
+`patch.apply`. Without Godot, `samples` replays runs recorded elsewhere. For a change of your own: `action: "measure"`
+with `set: "before"`, change one thing, `set: "after"`, then `action: "judge"`. A verdict of "no significant change"
+means take it back or measure more runs, never "keep it anyway". See `docs/experiments.md`.
 
 A world that is built from code (or a game that only exists as a `.pck`) has no scene file for the audit to read.
 Use `optimizer_census` (with `pack` for a .pck): it runs the game and counts the live tree, and its findings name
@@ -78,7 +88,7 @@ Node 20 or newer, ESM, zero runtime dependencies, no build step: `npx github:...
 - `bin/gameoptimizer.mjs`: entry point. `src/cli.mjs`: commands and text output. `src/mcp.mjs`: MCP over stdio
   (JSON-RPC, protocol versions). `src/mcp-extras.mjs`: MCP resources, prompts and completions.
 - `src/tools.mjs`: the core tools (schema and handler) and `FIXES`; the CLI and the MCP server both read it.
-  `src/tools/`: one module per further tool (`status`, `history`, `report`, `check`, `unused`), listed in
+  `src/tools/`: one module per further tool (`status`, `history`, `report`, `check`, `unused`, `experiment`, ...), listed in
   `src/tools/index.mjs`; a module can add a `cli` entry, a `text` formatter and an `exitCode`. A new tool or input goes
   in one of these, then into `README.md`, `llms.txt`, `skills/gameoptimizer/SKILL.md`, the plugin's skills and a
   test (`test/install.test.mjs` checks that the agent docs name only tools, inputs, fixes and topics that exist).
@@ -97,16 +107,35 @@ Node 20 or newer, ESM, zero runtime dependencies, no build step: `npx github:...
   feel), `loadtime`, `targets`, `runtime` and `export` each get `(project, ctx)` and may export their own `EXPLAIN`
   topics. `src/audit.mjs` runs them and builds the plan. `src/explain.mjs`: the texts of `optimizer_explain` and the
   one resolver for topics and finding ids.
+- More families in `src/analyze/`, each with its own `EXPLAIN` topics and listed in `FAMILIES` (`src/audit.mjs`):
+  `hotpath` (per-frame script rules that use `annotate` and `reachable` of `scripts.mjs`), `bodies` (contact
+  monitors, concave shapes on moving bodies), `particles`, `ui`, `fonts`, `app` (input accumulation, low processor
+  mode, tick rate, the mobile frame cap), `animation` (the import's animation optimizer; `src/fix/animation.mjs` is
+  its fix) and `display` (2D textures drawn smaller than their size; `src/fix/display.mjs` is the `fit_display` part
+  of the textures fix). `scenes.mjs` is what they share: the game's scenes, the root scenes with instances expanded
+  once per audit, Control and container classes.
 - `src/config.mjs`: `gameoptimizer.json` (target, ignores, budgets), checked strictly; `gameoptimizer.schema.json`
   describes the same file for editors. `src/sarif.mjs`: findings as SARIF 2.1.0. `src/deps.mjs`: the resource
   dependency graph behind the load-time rules and `optimizer_unused`.
+- `src/size.mjs`: the size report and the .pck reader. `src/ci.mjs`: JUnit XML, GitHub annotations and the Markdown
+  summary of a check. `src/trend.mjs`: the git commit of a run (read from `.git`, git is never run), the trend and
+  the regression budget. `src/budgets-extra.mjs`: size, regression and custom-monitor budgets. `src/html.mjs`: the
+  HTML report. `src/inputs.mjs`: strict input checks and the guard for output files.
+- `src/stats.mjs`: statistics on repeated runs (Mann-Whitney exact, Hodges-Lehmann shift and interval, noise,
+  detectable effect), without random numbers. `src/experiment.mjs`: the experiment loop (the copy, sample sets,
+  `judgeSets`, replay, the evidence report); `src/tools/experiment.mjs` is its tool. Fixes on the copy go through
+  `optimizer_fix` and are undone through the journal.
 - `src/fix/`: the fixes (`settings.mjs` also holds the .import edits, `scene.mjs` lights, ranges and instancing,
   `partition.mjs`, `install.mjs`, `audio.mjs` WAV compression in .import files, `physics.mjs` interpolation and the
   step cap in project.godot, `export.mjs` the shader baker and script export mode in export_presets.cfg, `origin.mjs`
   GOOrigin under the world root, whose `hasOrigin()` keeps the far-from-origin rules quiet). Every fix writes through
   a `Transaction` (`src/journal.mjs`): dry run and undo come from there, never write files directly. The Transaction
   refuses any path outside the project root, and undo refuses to overwrite a file that changed after the fix unless
-  `force` is passed.
+  `force` is passed. The real path counts for a write (`Project.relInsideReal`): a folder that is a symbolic link out
+  of the project is read, never written through. A commit is all or nothing: each file goes through a temporary
+  file and a rename, and when a write fails everything is put back and the journal entry is dropped.
+- Inputs: every tool's schema is closed (`additionalProperties: false`); `validateArgs` refuses an unknown input
+  with the one that was meant, and enforces `integer`, `minimum` and `maximum`. Give a new numeric input its range.
 - `src/census.mjs`: runs `runtime/tools/go_census.gd` (a SceneTree script with no dependencies) on a project or a
   pack and turns the report into findings.
 - `src/bench.mjs`: runs Godot with the probe, imports, judges what bounds the frame (`frameBound`), compares reports
@@ -117,9 +146,9 @@ Node 20 or newer, ESM, zero runtime dependencies, no build step: `npx github:...
   `.claude-plugin/marketplace.json` lists it. `gemini-extension.json` and `GEMINI.md`: the Gemini CLI extension.
 - `scripts/sync-version.mjs`: writes package.json's version into `server.json`, the plugin and the extension
   (`npm version` runs it). `test/run.mjs`: runs every `test/*.test.mjs` with `node --test`.
-- Releases: add the version's section to `CHANGELOG.md` (`## X.Y.Z`), run `npm version X.Y.Z`, merge, then push the
-  tag `vX.Y.Z`. The Release workflow (`.github/workflows/release.yml`) makes the GitHub release with that section as
-  its notes. Installs run from GitHub (`npx -y github:laaielichter/godotwright-gameoptimizer`), not from npm.
+- Releases: add the version's section to `CHANGELOG.md` (`## X.Y.Z`), run `npm version X.Y.Z` and merge. The
+  Release workflow (`.github/workflows/release.yml`) sees the new version on main, makes the tag `vX.Y.Z` and the
+  GitHub release with that section as its notes (pushing the tag yourself works too). Installs run from GitHub (`npx -y github:laaielichter/godotwright-gameoptimizer`), not from npm.
 
 ### Rules
 
