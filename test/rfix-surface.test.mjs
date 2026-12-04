@@ -175,6 +175,35 @@ test("fix inputs out of range (pixels 0 or below, a negative radius, size_limit,
   }
 });
 
+test("report --top requires a positive integer on the CLI and over MCP", async () => {
+  const d = demo();
+  try {
+    for (const [top, message] of [
+      [0, "--top must be a whole number of at least 1, got 0."],
+      [-2, "--top must be a whole number of at least 1, got -2."],
+      [2.5, "--top must be a whole number, got 2.5."],
+    ]) {
+      const report = await cli(["report", d.dir, "--top", String(top)]);
+      assert.equal(report.code, 2, `--top ${top}`);
+      assert.equal(report.out, "");
+      assert.ok(report.err.startsWith(`error: ${message}`), report.err);
+
+      const mcp = await tool("optimizer_report", { project: d.dir, top });
+      assert.equal(mcp.result.isError, true, `top ${top}`);
+      assert.ok(text(mcp).startsWith(message), text(mcp));
+    }
+
+    for (const [flags, expectedRows] of [[[], 10], [["--top", "3"], 3]]) {
+      const report = await cli(["report", d.dir, ...flags]);
+      assert.equal(report.code, 0, report.err);
+      const audit = report.out.split("## Audit")[1].split("### Plan")[0];
+      assert.equal(audit.split("\n").filter((line) => /^\| \d+ \|/.test(line)).length, expectedRows);
+    }
+  } finally {
+    d.cleanup();
+  }
+});
+
 test("textures --limit must be a whole number of at least 1 (-1 no longer drops the smallest texture, 2.5 is not cut to 2)", async () => {
   const d = demo();
   try {
