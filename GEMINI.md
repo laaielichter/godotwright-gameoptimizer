@@ -27,6 +27,8 @@ A world built from code, or a game that is only a `.pck`: `optimizer_census {pro
 `optimizer_fix {fix: "policy"}`. Memory: `optimizer_textures {project}`. Files nothing uses:
 `optimizer_unused {project}`. CI budgets and SARIF: `optimizer_check {project}` with budgets in `gameoptimizer.json`.
 A Markdown summary for a pull request: `optimizer_report {project}`.
+What the build weighs: `optimizer_size {project}`. The plan as a checklist: `optimizer_plan {project}`. Is this
+machine ready: `optimizer_doctor {project}`.
 
 On a machine without a GPU the milliseconds come from a software renderer, and the bound is `unknown (software
 renderer)`: trust draw calls, primitives, nodes and memory, and say that the frame times are relative. Never keep a

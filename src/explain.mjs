@@ -8,6 +8,7 @@ import { EXPLAIN as LOADTIME } from "./analyze/loadtime.mjs";
 import { EXPLAIN as TARGETS } from "./analyze/targets.mjs";
 import { EXPLAIN as RUNTIME } from "./analyze/runtime.mjs";
 import { EXPLAIN as EXPORT } from "./analyze/export.mjs";
+import { EXPLAIN as WEBTARGET } from "./analyze/webtarget.mjs";
 export const EXPLAIN = {
   workflow: {
     title: "The loop: audit, baseline, fix, measure, keep or undo",
@@ -118,6 +119,7 @@ export const EXPLAIN = {
 
 // The rule families keep their topics next to their rules.
 Object.assign(EXPLAIN, AUDIO, MATERIALS, ENVIRONMENT, CANVAS, PHYSICS, LOADTIME, TARGETS, RUNTIME, EXPORT);
+Object.assign(EXPLAIN, WEBTARGET);
 
 /**
  * The topic name for a topic or a finding id, or null: the one lookup behind optimizer_explain and the explain

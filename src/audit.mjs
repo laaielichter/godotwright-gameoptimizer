@@ -19,9 +19,11 @@ import { analyze as analyzeTargets, exportsDesktop } from "./analyze/targets.mjs
 import { analyze as analyzeExport } from "./analyze/export.mjs";
 import { analyze as analyzeRuntime } from "./analyze/runtime.mjs";
 import { runBound } from "./bench.mjs";
+import { analyze as analyzeWebTarget } from "./analyze/webtarget.mjs";
 
 /** Rule families that see the whole project: each gets (project, ctx) and returns findings. */
 const FAMILIES = [analyzeAudio, analyzeMaterials, analyzeEnvironment, analyzeCanvas, analyzePhysics, analyzeLoadTime, analyzeTargets, analyzeRuntime, analyzeExport];
+FAMILIES.push(analyzeWebTarget);
 export { TARGETS } from "./config.mjs";
 
 const SEVERITY = { high: 0, medium: 1, low: 2, info: 3 };

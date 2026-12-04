@@ -153,7 +153,7 @@ function findingsBaseline(project) {
   return null;
 }
 
-async function godotState(explicit, probe) {
+export async function godotState(explicit, probe) {
   let path;
   try {
     path = findGodot(explicit);

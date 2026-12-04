@@ -42,7 +42,10 @@ there instead of starting over.
 5. For findings without a fix, call `optimizer_explain {topic: "<finding id>"}` and change the code or content
    yourself. Re-run the audit: the finding should be gone.
 
-`optimizer_history {project}` lists every run against the baseline when you lose track of what helped.
+`optimizer_history {project}` lists every run against the baseline when you lose track of what helped
+(`trend: true` adds the slope per metric and the run where it jumped). `optimizer_plan {project}` gives the plan as
+a checklist with every call, `optimizer_doctor {project}` checks the machine before you start, and
+`optimizer_size {project}` reports what the build weighs and which call shrinks each large item.
 
 Findings the team has decided to live with go in `gameoptimizer.json` at the project root, under `ignore`, each as
 `{"id": "<finding id>", "reason": "..."}`; the audit then leaves them out of the score and the plan. Do not hide a

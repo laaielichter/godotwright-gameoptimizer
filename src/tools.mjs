@@ -440,11 +440,14 @@ export const TOOLS = [
         hitches: (rep.hitches ?? []).slice(0, 5),
         pipeline_compiles: rep.pipeline_compiles,
         monitors: rep.monitors,
+        // The game's own monitors (Performance.add_custom_monitor), when it registered any.
+        ...(rep.custom_monitors && Object.keys(rep.custom_monitors).length ? { custom_monitors: rep.custom_monitors } : {}),
+        ...(rep.git ? { git: rep.git } : {}),
         // What bounds the frame: the summary over the stations (or the run), and the verdict of each station below.
         bound: { bound: bound.bound, label: bound.label, counts: bound.counts, text: bound.text, fixes: bound.fixes, run: { label: bound.run.label, rule: bound.run.rule, ms: bound.run.ms } },
         timing: rep.timing,
         passes: rep.passes,
-        stations: (rep.stations ?? []).map((s) => ({ index: s.index, pos: s.pos, ...(s.camera_pos ? { camera_pos: s.camera_pos } : {}), frame_ms_p50: s.frame_ms?.p50, draw_calls: s.draw_calls, primitives: s.primitives, bound: at(s.index).label, rule: at(s.index).rule, shares: at(s.index).shares, timing: s.timing, passes: s.passes, shot: s.shot })),
+        stations: (rep.stations ?? []).map((s) => ({ index: s.index, pos: s.pos, ...(s.camera_pos ? { camera_pos: s.camera_pos } : {}), frame_ms_p50: s.frame_ms?.p50, draw_calls: s.draw_calls, primitives: s.primitives, bound: at(s.index).label, rule: at(s.index).rule, shares: at(s.index).shares, timing: s.timing, passes: s.passes, ...(s.custom && Object.keys(s.custom).length ? { custom: s.custom } : {}), shot: s.shot })),
         streamers: rep.streamers,
         // GOOrigin's stats when the game has a floating origin (station and hitch positions are world positions).
         ...(rep.origin ? { origin: rep.origin } : {}),

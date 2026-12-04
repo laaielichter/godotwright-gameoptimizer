@@ -21,15 +21,18 @@ path is an error, never another godot on the PATH).
 - optimizer_undo: take a fix back: the latest journal entry, or id (a positive whole number that is in the journal; invalid and unknown ids are errors). Refused when a later fix touched the same files or uses what this one created (undo that one first), or when a file the fix wrote was edited since (force: true overwrites those edits; it does not skip the first check). A refusal is an error (isError, exit code 2) that says why; nothing is undone.
 - optimizer_bench: run the game in Godot, measure frame times, hitches, draw calls per pass, memory, screenshots, and what bounds the frame per station (gpu, cpu-render, script, physics, vsync, or unknown: headless, software renderer).
 - optimizer_compare: before and after, per metric and per screenshot, with a verdict, and which part of the frame the fix moved. Keep a fix only on "improvement, picture unchanged". Runs on another GPU, renderer or resolution are "not comparable" unless allow_different_hardware is true.
-- optimizer_history: every benchmark run, oldest first, with the change against the baseline.
-- optimizer_check: audit and last benchmark against budgets from gameoptimizer.json (schema: gameoptimizer.schema.json); exit 1 on a fail. save_baseline/new_only use gameoptimizer.baseline.json (commit it); sarif writes SARIF 2.1.0 with paths from the git root (sarif_root to override); require_measured fails measured budgets without a report.
-- optimizer_report: one Markdown page for a pull request (audit, fixes, runs, last comparison); write saves .gameoptimizer/report.md.
+- optimizer_history: every benchmark run, oldest first, with its git commit and the change against the baseline. trend: per metric the slope over the last runs measured alike (last, noise), best and worst run, and the run and commit where it jumped.
+- optimizer_check: audit and last benchmark against budgets from gameoptimizer.json (schema: gameoptimizer.schema.json); exit 1 on a fail. save_baseline/new_only use gameoptimizer.baseline.json (commit it); sarif writes SARIF 2.1.0 with paths from the git root (sarif_root to override); require_measured fails measured budgets without a report. Size budgets (size_mb_max, size_textures_mb_max, size_audio_mb_max, largest_file_mb_max) need no Godot; regression_percent_max compares the run with the median of the last regression_runs comparable runs; a top-level custom object in gameoptimizer.json budgets the game's own Performance monitors. junit writes JUnit XML, annotations returns GitHub workflow commands, summary appends Markdown to a file or (github) the job summary.
+- optimizer_report: one Markdown page for a pull request (audit, fixes, runs, last comparison); write saves .gameoptimizer/report.md. format html: one self-contained page with a sortable findings table, the cost map as a heat map, a sparkline of the runs and screenshots.
+- optimizer_size: what the build weighs, with no Godot: the files an export preset packs (preset), bytes by type and folder, the largest files (limit, offset), duplicates by content, shipped files nothing refers to, and the next call per large item; sizes not imported yet are marked estimated. pack reads the file table of an exported .pck instead.
+- optimizer_plan: the audit's plan as a task list: each fix as its exact call with the expected effect, the risk and the measure step after it. format markdown: a checklist with checkboxes.
+- optimizer_doctor: pre-flight of the environment (Node, Godot and its version, display and GPU, runtime kit, .gitignore, import cache, export presets, write access, stale journal entries), each ok, warn or fail with the command that fixes it.
 - optimizer_import: import assets, also on machines without a GPU; ok: false with the reason when Godot fails.
 - optimizer_explain: why a finding costs performance and how the fix works. Takes a topic or any finding id.
 - optimizer_demo: write a heavy open-world demo project.
 
-MCP resources: gameoptimizer://guide/loop, gameoptimizer://guide/skill, gameoptimizer://runtime/api, gameoptimizer://explain/{topic} (a topic or a finding id).
-MCP prompts: optimize, fix-stutter, reduce-vram, optimize-for-mobile, ci-budget.
+MCP resources: gameoptimizer://guide/loop, gameoptimizer://guide/skill, gameoptimizer://runtime/api, gameoptimizer://explain/{topic} (a topic or a finding id), gameoptimizer://project/size and gameoptimizer://project/trend (the current project's size report and benchmark trend).
+MCP prompts: optimize, fix-stutter, reduce-vram, optimize-for-mobile, ci-budget, size-diet, ci-setup.
 
 ## Docs
 
