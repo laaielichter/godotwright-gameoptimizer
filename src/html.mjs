@@ -3,7 +3,7 @@
 // table that sorts with a few lines of inline JavaScript, and the latest screenshots as data URIs up to a size cap
 // (larger ones are linked relatively). Every string that comes from the project (file, node and run names, titles)
 // is escaped: a project is untrusted input to a page someone opens in a browser.
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { audit } from "./audit.mjs";
 import { World } from "./world.mjs";
@@ -103,13 +103,15 @@ function shotsSection(project, run, budget) {
   const figs = [];
   for (const s of stations) {
     const file = join(dir, s.shot);
-    if (!existsSync(file)) continue;
+    // One read, no check first: the file is judged by the bytes that were read.
+    let data;
+    try { data = readFileSync(file); } catch { continue; }
     const href = relHref(["bench", run.label, s.shot]);
-    const bytes = statSync(file).size;
+    const bytes = data.length;
     let src = href;
     if (bytes <= EMBED_FILE && budget.left >= bytes) {
       budget.left -= bytes;
-      src = `data:image/png;base64,${readFileSync(file).toString("base64")}`;
+      src = `data:image/png;base64,${data.toString("base64")}`;
     }
     figs.push(`<figure><a href="${esc(href)}"><img alt="station ${esc(s.index)}" loading="lazy" src="${esc(src)}"></a><figcaption>station ${esc(s.index)}: ${cell(s.frame_ms?.p50)} ms p50, ${cell(s.draw_calls)} draw calls${src === href ? " (linked: over the embed size cap)" : ""}</figcaption></figure>`);
   }

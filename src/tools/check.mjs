@@ -137,9 +137,14 @@ const GODOT_FILE = /(?:^|[\\/])(?:project\.godot|export_presets\.cfg|override\.c
  */
 function safeOutput(file, input, kind, ours) {
   if (GODOT_FILE.test(file)) throw new OptimizerError(`${input} ${file} is a Godot project file by its name: check does not write its ${kind} there. Nothing was written.`, `Give a .json${kind === "SARIF report" ? " or .sarif" : ""} file.`);
-  if (!existsSync(file)) return;
-  if (statSync(file).isDirectory()) throw new OptimizerError(`${input} ${file} is a folder.`, "Name the file.");
-  const text = readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+  let text;
+  try {
+    text = readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+  } catch (e) {
+    if (e.code === "ENOENT") return;
+    if (e.code === "EISDIR") throw new OptimizerError(`${input} ${file} is a folder.`, "Name the file.");
+    throw e;
+  }
   if (!text.trim()) return;
   let data = null;
   try {

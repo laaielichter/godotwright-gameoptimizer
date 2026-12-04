@@ -203,15 +203,19 @@ test("esc, costMapSvg and sparklineSvg", () => {
 
 /** The page with everything inert (style, script, data URIs) taken out: what is left must load nothing. */
 function strip(html) {
-  return html.replace(/<style>[\s\S]*?<\/style>/, "").replace(/<script>[\s\S]*?<\/script>/, "").replace(/data:image\/png;base64,[A-Za-z0-9+/=]+/g, "DATA");
+  return html.replace(/<style>[\s\S]*?<\/style\s*>/i, "").replace(/<script>[\s\S]*?<\/script\s*>/i, "").replace(/data:image\/png;base64,[A-Za-z0-9+/=]+/g, "DATA");
 }
 
 test("report html: self-contained, every project string escaped, screenshots embedded up to the cap", async () => {
-  const hostileScene = "lvl <b>&'x'.tscn";
+  // Windows has no < > in file names: the node name and the project name carry the markup there.
+  const WIN = process.platform === "win32";
+  const hostileScene = WIN ? "lvl &'x'.tscn" : "lvl <b>&'x'.tscn";
+  const hostileScript = WIN ? "bad &i.gd" : "bad <i>.gd";
+  const label = WIN ? "after &b" : "after <b>";
   const t = mini({
-    "project.godot": `config_version=5\n\n[application]\n\nconfig/name="${HOSTILE.replace(/"/g, '\\"')}"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.4", "Forward Plus")\n`,
+    "project.godot": `config_version=5\n\n[application]\n\nconfig/name="${HOSTILE.replace(/[\\"]/g, "\\$&")}"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.4", "Forward Plus")\n`,
     [hostileScene]: '[gd_scene format=3]\n\n[node name="<img src=x onerror=alert(2)>" type="Node3D"]\n',
-    "bad <i>.gd": 'extends Node\n\nfunc _process(delta):\n\tvar r = load("res://thing.tres")\n',
+    [hostileScript]: 'extends Node\n\nfunc _process(delta):\n\tvar r = load("res://thing.tres")\n',
   });
   try {
     const small = png(8);
@@ -226,8 +230,8 @@ test("report html: self-contained, every project string escaped, screenshots emb
     fakeRun(t.dir, "baseline", { p50: 10, git: { commit: "a".repeat(40), branch: "main", detached: false } });
     fakeRun(t.dir, "mid", { p50: 11, adapter: `GPU ${HOSTILE}` });
     fakeRun(t.dir, "mid2", { p50: 11 });
-    fakeRun(t.dir, "after <b>", { p50: 14, stations, git: { commit: "b".repeat(40), branch: "x", detached: false } });
-    put(join(t.dir, ".gameoptimizer", "bench", "after <b>"), { "station_0.png": small, "station_1.png": big });
+    fakeRun(t.dir, label, { p50: 14, stations, git: { commit: "b".repeat(40), branch: "x", detached: false } });
+    put(join(t.dir, ".gameoptimizer", "bench", label), { "station_0.png": small, "station_1.png": big });
     const r = call("optimizer_report", { project: t.dir, format: "html" });
     assert.ok(!("file" in r) && !("markdown" in r));
     const html = r.html;
@@ -244,13 +248,13 @@ test("report html: self-contained, every project string escaped, screenshots emb
     assert.ok(!/<script>alert|<img src=x|after <b>|bad <i>|lvl <b>/.test(html), "no markup from the project");
     assert.ok(!/\son\w+\s*=/i.test(body.replace(/&[^;]+;/g, "")) || !/<[^>]*\son\w+\s*=/i.test(body), "no event handler attribute");
     assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;&quot;&#39;&amp;"), "the project name, escaped");
-    assert.ok(html.includes("after &lt;b&gt;"), "the run label, escaped");
-    assert.ok(html.includes("bad &lt;i&gt;.gd"), "the script path, escaped");
+    assert.ok(html.includes(WIN ? "after &amp;b" : "after &lt;b&gt;"), "the run label, escaped");
+    assert.ok(html.includes(WIN ? "bad &amp;i.gd" : "bad &lt;i&gt;.gd"), "the script path, escaped");
     assert.ok(html.includes(`<code>${"a".repeat(10)}</code>`), "the commit of a run");
     // Screenshots: the small one embedded, the large one linked relatively, the one outside its folder left out.
     assert.equal((html.match(/src="data:image\/png;base64,/g) ?? []).length, 1);
     assert.ok(html.includes(`src="${small.toString("base64").length ? "data:image/png;base64," + small.toString("base64") : ""}"`));
-    assert.ok(html.includes('src="bench/after%20%3Cb%3E/station_1.png"'), "over the cap: a relative link, percent-encoded");
+    assert.ok(html.includes(`src="bench/${WIN ? "after%20%26b" : "after%20%3Cb%3E"}/station_1.png"`), "over the cap: a relative link, percent-encoded");
     assert.match(html, /linked: over the embed size cap/);
     assert.ok(!html.includes("project.godot\""), "a shot name that leaves the run folder is not used");
     // A sortable findings table and a sparkline of the runs.

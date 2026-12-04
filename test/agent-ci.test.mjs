@@ -16,7 +16,10 @@ import { toolByName } from "../src/tools.mjs";
 
 const refused = (fn, re) => assert.throws(fn, (e) => e instanceof OptimizerError && re.test(`${e.message} ${e.hint ?? ""}`));
 // A script with a high finding (load() every frame) whose file name needs escaping everywhere.
-const NASTY = 'a&b <x>,"q":1%.gd';
+// Windows has no < > " : in file names; the escaping of those is covered by the pure-function test below.
+const WIN = process.platform === "win32";
+const NASTY = WIN ? "a&b x,q%.gd" : 'a&b <x>,"q":1%.gd';
+const NASTY_ANNOTATED = WIN ? "a&b x%2Cq%25.gd" : 'a&b <x>%2C"q"%3A1%25.gd';
 const SCRIPT = 'extends Node\n\nfunc _process(delta):\n\tvar r = load("res://thing.tres")\n';
 
 /** A strict reader of the XML the JUnit writer makes: tags, attributes and text, entities decoded. */
@@ -145,7 +148,7 @@ test("check: junit, annotations and summary through the tool and the command lin
     const doc = parseXml(readFileSync(out, "utf8"));
     assert.equal(doc.children[0].children[0].attrs.name, "high_max");
     assert.ok(doc.children[1].children.some((c) => c.attrs.name === "script/load-in-frame" && c.children[0].name === "failure"));
-    assert.ok(r.annotations.lines.some((l) => l.startsWith(`::error file=scripts/a&b <x>%2C"q"%3A1%25.gd,line=4,title=script/load-in-frame::`)), r.annotations.lines.join("\n"));
+    assert.ok(r.annotations.lines.some((l) => l.startsWith(`::error file=scripts/${NASTY_ANNOTATED},line=4,title=script/load-in-frame::`)), r.annotations.lines.join("\n"));
     assert.match(readFileSync(sum, "utf8"), /## Game Optimizer check: FAILED/);
     // A second run replaces its own JUnit file and appends to the summary.
     call("optimizer_check", { project: t.dir, junit: out, summary: sum });
