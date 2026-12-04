@@ -15,7 +15,7 @@
   <a href="https://laaielichter.github.io/godotwright-gameoptimizer/"><b>官网</b></a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#工作流">工作流</a> ·
-  <a href="#040-新增">0.4.0 新增</a> ·
+  <a href="#050-新增">0.5.0 新增</a> ·
   <a href="#为你的智能体安装">安装</a> ·
   <a href="../../README.md#tools">工具</a> ·
   <a href="../../README.md#in-ci">接入 CI</a> ·
@@ -32,6 +32,8 @@
 - **从文件里就能找到问题。** 审计不需要 Godot。在 19 368 个节点的演示世界上，耗时不到一秒。
 - **可回滚地修复。** 世界流式加载、可见距离、灯光淡出、纹理与音频压缩、画质档位、物理插值、着色器预烘焙、浮动原点。每一处改动都有日志记录，`undo` 会逐字节还原。
 - **能证明效果。** 同一条相机路径，改前改后各跑一次：帧时间、卡顿、绘制调用、内存、每张截图的逐像素对比，以及这一帧到底被什么卡住。没有收益的修复会被撤销。
+- **用证据做决定。** `experiment` 在工程副本上一次试一个修复，每个状态都测多次，只有当多次运行显示出显著的提升、
+  且没有任何退步时才保留这个修复。在你应用保留下来的修复之前，你的工程不会被改动。
 - **让性能一直稳，包体不变大。** `check` 会让破坏性能预算或包体大小预算的拉取请求直接失败，并把问题项以 SARIF、
   GitHub 注解、任务摘要或 JUnit XML 的形式交给该请求。
 
@@ -116,6 +118,9 @@ optimizer_compare run=<step>            better / same / worse, picture same / ch
 optimizer_check                         budgets in CI (exit 1 on a fail)     no Godot
 ```
 
+`optimizer_experiment`（`experiment`）会替你跑完这个流程，用多次运行加统计检验，而不是改前改后各跑一次：
+见[实验](../experiments.md)（英文）。
+
 在 CLI 上，同样的步骤是 `status`、`audit`、`bench --label baseline`、`fix <step>`、`bench --label <step>`、
 `compare <step>`、`undo` 和 `check`。流程之外还有三个命令：`doctor` 在第一次运行前检查机器和工程，`plan` 把审计的计划
 列成清单并给出每个修复的确切调用，`size` 告诉你构建包有多大。
@@ -125,37 +130,40 @@ optimizer_check                         budgets in CI (exit 1 on a fail)     no 
 `stations` 模式在带显示器的环境里把两次都测一遍。基线的瓶颈说明了哪些步骤才重要：当帧受限于 GPU 时，
 设置和纹理比节点更重要；当瓶颈在 CPU 渲染时，可见距离、实例化和分块才是关键。审计给出的计划会标出这些步骤。
 
-## 0.4.0 新增
+## 0.5.0 新增
 
-五项最大的变化。完整列表见 [CHANGELOG](../../CHANGELOG.md)。
+**只留下多次运行能证明的修复。** 改前跑一次、改后跑一次，分不清 3% 的提升和同一个游戏两次运行之间 3% 的波动。
+`experiment`（`optimizer_experiment`）先把这种波动测出来，只对超出波动的变化采取行动：
 
-1. **不用 Godot 就能看包体大小。** `size` 按类型和目录报告一个导出预设会打包哪些内容、最大的文件、
-   内容相同却打包了两次的文件，以及打进包里却没有任何地方引用的文件；数据可以来自工程，也可以来自导出的
-   `.pck`。每个大项都附带能把它缩小的调用。`gameoptimizer.json` 里的大小预算（`size_mb_max`、
-   `size_textures_mb_max`、`size_audio_mb_max`、`largest_file_mb_max`）会在包体变大时让 `check` 失败。
-2. **24 条新审计规则。** 实际绘制尺寸只有像素尺寸一半或更小的 2D 纹理，并给出限制尺寸后能省下的显存；
-   每帧都在做的脚本工作（每帧调用 `queue_redraw()`、每帧重建 RichTextLabel、热循环里的无类型算术、
-   每帧实例化场景却不用对象池）；大量刚体开启接触监测、活动刚体使用凹形碰撞体；还有粒子、字体、
-   UI 嵌套与裁剪、运行设置、导入的动画，以及 `web` 目标（下载体积、对浏览器来说过大的文件、未压缩音频、
-   线程、纹理格式）。
-3. **CI 输出。** 除了 SARIF，`check` 还能写出 JUnit XML（`--junit`）、GitHub 注解（`--annotations`）和
-   Markdown 任务摘要（`--summary`）。见[接入 CI](../../README.md#in-ci)。
-4. **多次运行的趋势。** 基准运行会记下当时的 git 提交。`history --trend` 给出每项指标的斜率，以及它是在哪一次
-   运行跳变的；预算 `regression_percent_max` 会让比此前可比运行的中位数更差的那次运行失败。你的游戏自己注册的
-   `Performance` 自定义监视器会出现在每份报告里，也可以为它们设预算。
-5. **计划清单、环境预检和 HTML 报告。** `plan` 把审计的计划列成清单，每个修复都有确切的调用、预期效果、风险和
-   之后的测量步骤。`doctor` 检查 Node、Godot、显示器与 GPU、运行时套件、导入缓存、导出预设和写权限，
-   每一项都附带修复它的命令。`report --format html` 写出一个自包含的页面：可排序的问题项表格、
-   热力图形式的成本地图、各次运行的迷你折线图和截图。
+```sh
+gameoptimizer experiment ./game                        # the audit's plan, 5 runs per state
+gameoptimizer experiment ./game --fixes ranges,lights --runs 7
+gameoptimizer experiment ./game --samples ./recorded   # replay recorded runs, no Godot needed
+```
 
-其他新增：修复 `animation`（为带动画的模型重新打开导入时的动画优化器）、`fix textures --fit-display`
-（只限制那些仅由拉伸的 TextureRect 绘制的 2D 纹理的尺寸）、MCP 提示词 `size-diet` 和 `ci-setup`，
-以及包体报告和趋势两个资源。还做了一轮加固：未知的工具参数会被拒绝并提示「你是不是想写……」，
-写入中途失败的修复会把所有文件恢复原状，修复不会顺着指向工程之外的符号链接写文件，
-在不同硬件上测得的两次运行 `compare` 会判为「不可比较」。
+1. **在副本上做。** 工程会被复制到 `.gameoptimizer/experiments/<name>/candidate`（或 `--candidate` 指定的目录）。
+   你的工程不会被改动：结果是每个修复的证据，以及 `patch.apply` 里那些能把保留下来的修复应用到工程上的
+   `optimizer_fix` 调用。
+2. **一次一个修复，每个状态测多次。** 基线和之后的每个修复都测 `--runs` 次（默认 5 次）。只有当某项指标显著变好、
+   且没有任何指标显著变差时才保留；退步、没有显著变化，或者画面变了（在比较截图的情况下），都会在副本上撤销。
+   默认试的是审计计划里去掉可选步骤和结构性步骤之后的修复；`instancing`、`partition` 和 `origin` 要在 `--fixes`
+   里点名才会试。
+3. **每项指标都有证据。** 改前改后的中位数、Hodges-Lehmann 置信区间、精确的 Mann-Whitney p 值、运行间噪声，
+   以及这些运行能检测到的最小变化。样本是「一次运行」而不是「一帧」，也不用随机数：同样的运行永远得出同样的结论。
+   可以用 `--confidence`（0.95）、`--min-effect`（2%）、`--objective` 和更严格的 `--max-regression` 来调整。
+4. **你自己的改动，或者一个拉取请求。** 先 `--action measure --set before`，改一处，再 `--set after`，最后
+   `--action judge`。`judge` 可以比较任意两组运行，出现退步时退出码为 1，所以能在 CI 里当关卡用。
 
-0.3.0 带来了每帧瓶颈的判定、`check` 里的预算与 SARIF、`export`、`physics` 和 `origin` 三个修复、
-GOStreamer 的生成器数据源、目标平台（`target`）、Claude Code 插件与 Gemini CLI 扩展。
+实时流程需要 Godot 4.3 或更新版本：它会在副本上跑 `bench`。`--samples` 会回放在另一台机器上录下的运行
+（实时运行会自动保存它们），所以同一个流程在没有 Godot 的地方也能跑，比如容器里，或者从带 GPU 的机器拿到
+运行记录作为产物的 CI 任务里。通过 MCP，新的提示词 `prove-fixes` 会带着智能体走完这个流程。完整指南（统计方法和
+各种判定）：[docs/experiments.md](../experiments.md)（英文）。
+
+0.4.0 带来了 `size`（构建包有多大，可来自工程或 `.pck`，并有大小预算）、24 条审计规则、`check` 输出的 JUnit XML、
+GitHub 注解和任务摘要、`history --trend` 与预算 `regression_percent_max`、`plan`、`doctor`、`report --format html`、
+修复 `animation` 以及 `fix textures --fit-display`。0.3.0 带来了每帧瓶颈的判定、`check` 里的预算与 SARIF、`export`、
+`physics` 和 `origin` 三个修复、GOStreamer 的生成器数据源、目标平台（`target`）、Claude Code 插件与 Gemini CLI 扩展。
+完整列表见 [CHANGELOG](../../CHANGELOG.md)。
 
 ## 它解决什么问题
 
@@ -180,6 +188,7 @@ Godot 4 的渲染很漂亮，但大型世界每次都会撞上同一堵墙。下
 | **每个玩家首次启动导出包时都要编译所有着色器。** | `export` 在 `export_presets.cfg` 里打开着色器烘焙（Godot 4.5+）和二进制脚本。 |
 | **哪里慢？** 只能靠飞来飞去摸索。 | **世界成本地图**从文件预测每格的三角面、绘制调用和带阴影灯光，找出热点，并写出一条穿过热点的基准路线。 |
 | **优化把画面改坏了没有？** | `bench` 在每个站点截图；`compare` 把截图与数字并排逐像素比较。运行使用固定时间步，所以太阳和动画在两次运行中处于同一状态。 |
+| **跑一次基准说明不了什么。** 同一个游戏跑两次结果就不一样，改前改后各跑一次，可能把波动当成提升。 | `experiment` 在副本上把每个状态都测多次，只有多次运行显示出显著提升、且没有显著退步时才保留修复，并给出每项指标的证据。`--action judge` 对你自己的改动做同样的判断。 |
 | **一个拉取请求让性能变慢**，却没人发现。 | 预算被打破时 `check` 让 CI 任务失败，并把问题项以 SARIF、注解或任务摘要的形式贴到该拉取请求上。 |
 | **性能是几周里一点点变慢的**，每次提交只慢一点。 | 每次运行都记下 git 提交。`history --trend` 给出每项指标的斜率和发生跳变的那次运行；`regression_percent_max` 会让比此前运行的中位数更差的运行失败。 |
 | **包体越来越大**，却没人清楚里面装了什么。 | `size` 按类型和目录报告导出预设打包的内容、最大的文件、重复文件，以及打进包里却无人引用的文件；不需要 Godot，也可以直接读 `.pck`。大小预算会让把包体变大的拉取请求失败。 |

@@ -30,7 +30,7 @@
   "name": "Godotwright Game Optimizer",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "Windows, macOS, Linux (Node.js 20+)",
-  "softwareVersion": "0.3.0",
+  "softwareVersion": "0.5.0",
   "license": "https://opensource.org/licenses/MIT",
   "url": "https://laaielichter.github.io/godotwright-gameoptimizer/",
   "codeRepository": "https://github.com/laaielichter/godotwright-gameoptimizer",
@@ -175,7 +175,7 @@ footer p { margin: 6px 0; }
 <nav aria-label="Main"><div class="wrap">
   <a class="brand" href="#top">Game Optimizer</a>
   <div class="links">
-    <a href="#new">New in 0.4</a>
+    <a href="#new">New in 0.5</a>
     <a href="#how">How it works</a>
     <a href="#measured">Measured</a>
     <a href="#install">Install</a>
@@ -191,7 +191,7 @@ footer p { margin: 6px 0; }
   <div>
     <div class="kicker">
       <a href="#godotwright">Godotwright</a><span aria-hidden="true">·</span><span>for Godot 4</span>
-      <a class="new" href="#new">New in 0.4.0: build size, 24 new rules, CI outputs</a>
+      <a class="new" href="#new">New in 0.5.0: keep only the fixes repeated runs prove</a>
     </div>
     <h1>Find what slows your Godot game. Fix it. Prove it.</h1>
     <p class="lead">An MCP server and CLI for coding agents. It reads your project, finds what holds the frame rate, memory and load times back, applies the fix, and checks it with a benchmark and a screenshot comparison. Every change can be undone. In CI, it fails the pull request that breaks a performance or build-size budget.</p>
@@ -227,25 +227,26 @@ npx -y github:laaielichter/godotwright-gameoptimizer costmap ./world</span>
 </div></section>
 
 <section id="new"><div class="wrap">
-  <h2>New in 0.4.0</h2>
-  <p class="sub">Build size without Godot, 24 new audit rules, CI outputs, a trend over the runs, an HTML report, and a hardening pass over the fixes, the parsers and the MCP server.</p>
+  <h2>New in 0.5.0: keep only what the runs prove</h2>
+  <p class="sub">One run before a fix and one after cannot tell a 3% win from a 3% wobble between two runs of the same game. <code>optimizer_experiment</code> (<code>experiment</code>) measures the wobble and only acts on what rises above it.</p>
+  <pre class="code" style="margin-bottom:22px">gameoptimizer experiment ./game                        # the audit's plan, 5 runs per state
+gameoptimizer experiment ./game --fixes ranges,lights --runs 7
+gameoptimizer experiment ./game --samples ./recorded   # replay recorded runs, no Godot needed</pre>
   <div class="grid three">
-    <div class="card"><span class="step">size</span><h3>What the build weighs</h3><p>Megabytes by type and folder, the largest files, the same content shipped twice and shipped files nothing refers to, per export preset or from an exported <code>.pck</code>. Each large item names the call that shrinks it. No Godot needed.</p></div>
-    <div class="card"><span class="step">audit</span><h3>24 new rules</h3><p>2D textures drawn at half their pixel size or less, script work on every frame, contact monitors and concave shapes on moving bodies, particles, fonts, UI nesting and clipping, run settings, imported animations, and the web build.</p></div>
-    <div class="card"><span class="step">check</span><h3>CI outputs and size budgets</h3><p><code>--junit</code> writes JUnit XML, <code>--annotations</code> puts failed budgets and findings on the changed files, <code>--summary github</code> adds a table to the job summary. Size budgets fail the job when the build grows.</p></div>
-    <div class="card"><span class="step">history --trend</span><h3>A trend over the runs</h3><p>Every benchmark run records its git commit. The trend shows the slope per metric and the run where it jumped; <code>regression_percent_max</code> fails a run that is worse than the median of earlier comparable runs.</p></div>
-    <div class="card"><span class="step">plan · doctor</span><h3>A checklist and a pre-flight</h3><p><code>plan</code> gives the audit's plan with the exact call, expected effect, risk and measure step per fix. <code>doctor</code> checks Node, Godot, the display and GPU, the runtime kit and the import cache, each with the command that fixes it.</p></div>
-    <div class="card"><span class="step">report --format html</span><h3>An HTML report</h3><p>One self-contained page: a sortable findings table, the cost map as a heat map, sparklines of the runs and screenshots.</p></div>
-    <div class="card"><span class="step">fix animation · textures</span><h3>Two new fixes</h3><p><code>fix animation</code> turns the import's animation optimizer back on for animated models. <code>fix textures --fit-display</code> caps the 2D textures that only stretched TextureRects draw, at the size they are shown.</p></div>
-    <div class="card"><span class="step">bench · check</span><h3>Budgets on your own monitors</h3><p>Your game's <code>Performance</code> custom monitors appear in bench reports and comparisons. A <code>custom</code> entry in <code>gameoptimizer.json</code> puts a budget on one.</p></div>
-    <div class="card"><span class="step">hardening</span><h3>Stricter inputs, safer writes</h3><p>An unknown tool input is refused with a "did you mean" hint. A fix that fails while writing puts every file back. Fixes do not write through a symbolic link that leads out of the project.</p></div>
+    <div class="card"><span class="step">experiment</span><h3>On a copy, one fix at a time</h3><p>It copies the project, applies the plan's fixes one at a time and measures every state several times (5 by default). Your project is not changed: you get the evidence per fix and the <code>optimizer_fix</code> calls that apply what was kept.</p></div>
+    <div class="card"><span class="step">verdict</span><h3>A proven win, or undone</h3><p>A fix stays only when a metric is significantly better and none is significantly worse. A regression, no significant change or a changed picture is undone on the copy. Structural fixes are tried only when you name them.</p></div>
+    <div class="card"><span class="step">evidence</span><h3>Statistics on the runs</h3><p>Per metric the median before and after, the Hodges-Lehmann confidence interval, the exact Mann-Whitney p, the run-to-run noise and the smallest change the runs could show. No random numbers: the same runs give the same verdict.</p></div>
+    <div class="card"><span class="step">--samples</span><h3>Replay without Godot</h3><p>The live loop runs <code>bench</code> and needs Godot 4.3 or newer. A live run stores its runs; <code>--samples</code> replays them, so the loop also runs in a container or in a CI job that gets the runs as an artifact.</p></div>
+    <div class="card"><span class="step">--action judge</span><h3>Your own change</h3><p>Measure a set <code>before</code>, change one thing, measure <code>after</code>, then <code>judge</code>. It takes any two groups of runs and exits 1 on a regression, so it can gate a pull request.</p></div>
+    <div class="card"><span class="step">prove-fixes</span><h3>A prompt for agents</h3><p>The new MCP prompt <code>prove-fixes</code> walks an agent through the experiment loop, judging its own changes and the replay where there is no Godot.</p></div>
   </div>
-  <p style="margin-top:22px"><a href="https://github.com/laaielichter/godotwright-gameoptimizer/blob/main/CHANGELOG.md">Everything that changed in the CHANGELOG</a></p>
+  <p style="margin-top:22px"><a href="https://github.com/laaielichter/godotwright-gameoptimizer/blob/main/docs/experiments.md">The guide: how a change is judged, the verdicts, replay and judge</a></p>
+  <p class="panel-note">0.4.0 brought <code>size</code> (what the build weighs, from the project or a <code>.pck</code>, with size budgets), 24 audit rules, JUnit XML, annotations and a job summary from <code>check</code>, <code>history --trend</code>, <code>plan</code>, <code>doctor</code>, an HTML report, the <code>animation</code> fix and <code>fix textures --fit-display</code>. <a href="https://github.com/laaielichter/godotwright-gameoptimizer/blob/main/CHANGELOG.md">Everything that changed in the CHANGELOG</a>.</p>
 </div></section>
 
 <section id="how"><div class="wrap">
   <h2>How it works</h2>
-  <p class="sub">The agent works in a loop: read, measure, change one thing, measure again, keep it or undo it. <code>optimizer_status</code> says where the loop stands and what to call next.</p>
+  <p class="sub">The agent works in a loop: read, measure, change one thing, measure again, keep it or undo it. <code>optimizer_status</code> says where the loop stands and what to call next. <code>optimizer_experiment</code> runs steps 2 to 4 on a copy, with several runs per state, and keeps only the proven wins.</p>
   <div class="grid five">
     <div class="card"><span class="step">1 · audit</span><h3>Read the project</h3><p>Findings with evidence and a plan of fixes in order. No Godot needed.</p></div>
     <div class="card"><span class="step">2 · bench</span><h3>Measure a baseline</h3><p>Frame times, hitches, draw calls, memory and a screenshot per station, on a route through the predicted hotspots, and what bounds each frame.</p></div>
@@ -336,6 +337,7 @@ npx -y github:laaielichter/godotwright-gameoptimizer costmap ./world</span>
     <div class="card"><h3>Judder on 120 Hz screens</h3><p>The audit finds bodies and cameras moved on physics ticks without interpolation; <code>physics</code> turns it on and caps the catch-up steps.</p></div>
     <div class="card"><h3>Shaders compiled on first launch</h3><p><code>export</code> turns on the shader baker (Godot 4.5+) and binary scripts in your export presets.</p></div>
     <div class="card"><h3>Regressions in pull requests</h3><p><code>check</code> fails the CI job when a budget breaks and puts the findings on the pull request as SARIF, annotations or a job summary.</p></div>
+    <div class="card"><h3>One run proves little<span class="tag-new">0.5</span></h3><p>Two runs of the same game differ. <code>experiment</code> measures every state several times on a copy and keeps a fix only when the runs show a significant win and no significant regression.</p></div>
     <div class="card"><h3>Slower over weeks<span class="tag-new">0.4</span></h3><p>Every run records its git commit. <code>history --trend</code> shows the slope per metric and the run where it jumped; a regression budget fails the run that is worse than the ones before it.</p></div>
     <div class="card"><h3>A build that keeps growing<span class="tag-new">0.4</span></h3><p><code>size</code> says what an export preset packs, by type and folder, with duplicates and files nothing refers to. Size budgets fail the pull request that makes it larger.</p></div>
     <div class="card"><h3>2D textures larger than they are drawn<span class="tag-new">0.4</span></h3><p>The audit finds images drawn at half their pixel size or less and the video memory a cap would save; <code>textures --fit-display</code> caps the ones only stretched TextureRects draw.</p></div>
@@ -423,7 +425,7 @@ npx -y github:laaielichter/godotwright-gameoptimizer fix ranges ./world --scene 
     <tr><th scope="rowgroup" colspan="3" style="background:var(--chip);font-weight:700">Measure it (Godot 4.3+)</th></tr>
     <tr><td><code>optimizer_bench</code></td><td><code>bench</code></td><td>Percentiles, hitches with cause, monitors, draw calls per pass, screenshots, what bounds the frame.</td></tr>
     <tr><td><code>optimizer_compare</code></td><td><code>compare</code></td><td>Per metric, per station, per screenshot, and which part of the frame moved. Exit code 1 on a regression.</td></tr>
-    <tr><td><code>optimizer_experiment</code></td><td><code>experiment</code></td><td>Tries fixes one at a time on a copy, measures each several times, keeps only significant wins; <code>--samples</code> replays recorded runs without Godot, <code>--action judge</code> judges any two groups of runs. <a href="https://github.com/laaielichter/godotwright-gameoptimizer/blob/main/docs/experiments.md">Guide</a>.</td></tr>
+    <tr><td><code>optimizer_experiment</code><span class="tag-new">0.5</span></td><td><code>experiment</code></td><td>Tries fixes one at a time on a copy, measures each several times, keeps only significant wins; <code>--samples</code> replays recorded runs without Godot, <code>--action judge</code> judges any two groups of runs. <a href="https://github.com/laaielichter/godotwright-gameoptimizer/blob/main/docs/experiments.md">Guide</a>.</td></tr>
     <tr><td><code>optimizer_census</code></td><td><code>census</code></td><td>Runs a scene (or a <code>.pck</code>), counts the live tree, names the script that built it.</td></tr>
     <tr><td><code>optimizer_import</code></td><td><code>import</code></td><td>Godot's import, also on machines without a GPU.</td></tr>
     </tbody>
@@ -496,7 +498,8 @@ claude mcp add gameoptimizer -- npx -y github:laaielichter/godotwright-gameoptim
     <li>The audit reads text scenes and resources (<code>.tscn</code>, <code>.tres</code>) and glTF. Binary <code>.scn</code> and <code>.res</code> are counted but not opened.</li>
     <li>A world built entirely from code has no scene to partition: <code>census</code>, <code>fix policy</code> and a GOStreamer generator source help, the rest is a change in that code.</li>
     <li>Occluders are not baked for you; the audit says when they are missing.</li>
-    <li>Measuring (<code>bench</code>, <code>census</code>, <code>import</code>, measured budgets) needs Godot 4.3+. The shader baker bakes when you export from the editor.</li>
+    <li>Measuring (<code>bench</code>, <code>census</code>, <code>import</code>, a live <code>experiment</code>, measured budgets) needs Godot 4.3+. <code>experiment --samples</code> and <code>--action judge</code> work from recorded runs without it. The shader baker bakes when you export from the editor.</li>
+    <li><code>experiment</code> measures its states one after the other, not interleaved: keep the machine in a steady state. Load time is not one of its metrics.</li>
     <li>Without a GPU, frame times come from a software renderer and only compare with each other; the bench then says the bound is unknown.</li>
   </ul>
   <p style="margin-top:18px"><a href="https://github.com/laaielichter/godotwright-gameoptimizer#limits">All limits in the README</a></p>
