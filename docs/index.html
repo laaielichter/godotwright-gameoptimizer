@@ -175,7 +175,7 @@ footer p { margin: 6px 0; }
 <nav aria-label="Main"><div class="wrap">
   <a class="brand" href="#top">Game Optimizer</a>
   <div class="links">
-    <a href="#new">New in 0.3</a>
+    <a href="#new">New in 0.4</a>
     <a href="#how">How it works</a>
     <a href="#measured">Measured</a>
     <a href="#install">Install</a>
@@ -191,10 +191,10 @@ footer p { margin: 6px 0; }
   <div>
     <div class="kicker">
       <a href="#godotwright">Godotwright</a><span aria-hidden="true">·</span><span>for Godot 4</span>
-      <a class="new" href="#new">New in 0.3.0: budgets and SARIF for CI</a>
+      <a class="new" href="#new">New in 0.4.0: build size, 24 new rules, CI outputs</a>
     </div>
     <h1>Find what slows your Godot game. Fix it. Prove it.</h1>
-    <p class="lead">An MCP server and CLI for coding agents. It reads your project, finds what holds the frame rate, memory and load times back, applies the fix, and checks it with a benchmark and a screenshot comparison. Every change can be undone. In CI, it fails the pull request that breaks a performance budget.</p>
+    <p class="lead">An MCP server and CLI for coding agents. It reads your project, finds what holds the frame rate, memory and load times back, applies the fix, and checks it with a benchmark and a screenshot comparison. Every change can be undone. In CI, it fails the pull request that breaks a performance or build-size budget.</p>
     <div class="ctas">
       <a class="btn primary" href="#install">Add it to your agent</a>
       <a class="btn ghost" href="#try">Try it on the demo world</a>
@@ -227,15 +227,18 @@ npx -y github:laaielichter/godotwright-gameoptimizer costmap ./world</span>
 </div></section>
 
 <section id="new"><div class="wrap">
-  <h2>New in 0.3.0</h2>
-  <p class="sub">Budgets and SARIF for CI, 50 new rules, a verdict on what bounds each frame, a floating origin and streaming for worlds built from code. It also installs as a Claude Code plugin or a Gemini CLI extension.</p>
+  <h2>New in 0.4.0</h2>
+  <p class="sub">Build size without Godot, 24 new audit rules, CI outputs, a trend over the runs, an HTML report, and a hardening pass over the fixes, the parsers and the MCP server.</p>
   <div class="grid three">
-    <div class="card"><span class="step">check</span><h3>Budgets and SARIF for CI</h3><p>Budgets in <code>gameoptimizer.json</code>, each judged pass or fail; exit code 1 on a fail. <code>--save-baseline</code> and <code>--new-only</code> let an old project adopt budgets. <code>--sarif</code> puts the findings on the pull request through GitHub code scanning.</p></div>
-    <div class="card"><span class="step">audit</span><h3>50 new rules</h3><p>Scripts that do work every frame, audio imports, materials, screen effects, 2D, physics and navigation, load time, export presets, and rules per target hardware.</p></div>
-    <div class="card"><span class="step">bench · compare</span><h3>What bounds each frame</h3><p>Every frame is split into script, physics, CPU rendering and GPU time. The bench says per station what limits the frame; <code>compare</code> says which part a fix moved.</p></div>
-    <div class="card"><span class="step">fix origin</span><h3>A floating origin</h3><p>GOOrigin moves the world back by whole cells in one physics frame once the camera is more than 2 km from the origin. Bodies keep their velocity, streamers keep what they loaded.</p></div>
-    <div class="card"><span class="step">GOStreamer</span><h3>Streaming for worlds built from code</h3><p>A generator source (<code>register_source</code>) asks your code for a cell's nodes on a worker thread, with the same frame budget, radii and prediction as chunk scenes.</p></div>
-    <div class="card"><span class="step">5 new tools</span><h3>For agents and pull requests</h3><p><code>status</code> gives the next call, <code>history</code> every run against the baseline, <code>report</code> a Markdown page for a pull request, <code>check</code> the budgets, <code>unused</code> the files nothing refers to.</p></div>
+    <div class="card"><span class="step">size</span><h3>What the build weighs</h3><p>Megabytes by type and folder, the largest files, the same content shipped twice and shipped files nothing refers to, per export preset or from an exported <code>.pck</code>. Each large item names the call that shrinks it. No Godot needed.</p></div>
+    <div class="card"><span class="step">audit</span><h3>24 new rules</h3><p>2D textures drawn at half their pixel size or less, script work on every frame, contact monitors and concave shapes on moving bodies, particles, fonts, UI nesting and clipping, run settings, imported animations, and the web build.</p></div>
+    <div class="card"><span class="step">check</span><h3>CI outputs and size budgets</h3><p><code>--junit</code> writes JUnit XML, <code>--annotations</code> puts failed budgets and findings on the changed files, <code>--summary github</code> adds a table to the job summary. Size budgets fail the job when the build grows.</p></div>
+    <div class="card"><span class="step">history --trend</span><h3>A trend over the runs</h3><p>Every benchmark run records its git commit. The trend shows the slope per metric and the run where it jumped; <code>regression_percent_max</code> fails a run that is worse than the median of earlier comparable runs.</p></div>
+    <div class="card"><span class="step">plan · doctor</span><h3>A checklist and a pre-flight</h3><p><code>plan</code> gives the audit's plan with the exact call, expected effect, risk and measure step per fix. <code>doctor</code> checks Node, Godot, the display and GPU, the runtime kit and the import cache, each with the command that fixes it.</p></div>
+    <div class="card"><span class="step">report --format html</span><h3>An HTML report</h3><p>One self-contained page: a sortable findings table, the cost map as a heat map, sparklines of the runs and screenshots.</p></div>
+    <div class="card"><span class="step">fix animation · textures</span><h3>Two new fixes</h3><p><code>fix animation</code> turns the import's animation optimizer back on for animated models. <code>fix textures --fit-display</code> caps the 2D textures that only stretched TextureRects draw, at the size they are shown.</p></div>
+    <div class="card"><span class="step">bench · check</span><h3>Budgets on your own monitors</h3><p>Your game's <code>Performance</code> custom monitors appear in bench reports and comparisons. A <code>custom</code> entry in <code>gameoptimizer.json</code> puts a budget on one.</p></div>
+    <div class="card"><span class="step">hardening</span><h3>Stricter inputs, safer writes</h3><p>An unknown tool input is refused with a "did you mean" hint. A fix that fails while writing puts every file back. Fixes do not write through a symbolic link that leads out of the project.</p></div>
   </div>
   <p style="margin-top:22px"><a href="https://github.com/laaielichter/godotwright-gameoptimizer/blob/main/CHANGELOG.md">Everything that changed in the CHANGELOG</a></p>
 </div></section>
@@ -246,9 +249,9 @@ npx -y github:laaielichter/godotwright-gameoptimizer costmap ./world</span>
   <div class="grid five">
     <div class="card"><span class="step">1 · audit</span><h3>Read the project</h3><p>Findings with evidence and a plan of fixes in order. No Godot needed.</p></div>
     <div class="card"><span class="step">2 · bench</span><h3>Measure a baseline</h3><p>Frame times, hitches, draw calls, memory and a screenshot per station, on a route through the predicted hotspots, and what bounds each frame.</p></div>
-    <div class="card"><span class="step">3 · fix</span><h3>Change one thing</h3><p>Settings, textures, audio, lights, visibility ranges, instancing, world streaming, physics interpolation, the shader baker, a floating origin. Dry run first if you like.</p></div>
+    <div class="card"><span class="step">3 · fix</span><h3>Change one thing</h3><p>Settings, textures, audio, animation imports, lights, visibility ranges, instancing, world streaming, physics interpolation, the shader baker, a floating origin. Dry run first if you like.</p></div>
     <div class="card"><span class="step">4 · compare</span><h3>Keep it or undo it</h3><p>Better, same or worse, whether the picture changed and which part of the frame moved. <code>undo</code> restores every byte.</p></div>
-    <div class="card"><span class="step">5 · check</span><h3>Keep it fast</h3><p>Budgets in <code>gameoptimizer.json</code> fail the pull request that breaks them, with the findings as SARIF for code scanning.</p></div>
+    <div class="card"><span class="step">5 · check</span><h3>Keep it fast</h3><p>Performance and size budgets in <code>gameoptimizer.json</code> fail the pull request that breaks them, with the findings as SARIF, annotations or JUnit XML.</p></div>
   </div>
 </div></section>
 
@@ -258,7 +261,7 @@ npx -y github:laaielichter/godotwright-gameoptimizer costmap ./world</span>
   <ul class="chips" aria-label="Targets"><li>desktop</li><li>mobile</li><li>web</li><li>steamdeck</li><li>vr</li></ul>
   <div class="grid">
     <div class="card"><h3>Mobile</h3><p>The renderer phones really run, ETC2/ASTC texture import, textures larger than 2048 pixels, and meshes reached by more lights than the renderer applies.</p></div>
-    <div class="card"><h3>Web</h3><p>The web build runs the Compatibility renderer only, and occlusion culling does not exist there. The audit says which effects then do nothing.</p></div>
+    <div class="card"><h3>Web</h3><p>The web build runs the Compatibility renderer only, and occlusion culling does not exist there. The audit says which effects then do nothing, and looks at the build: the download size, files of 50 MB or more, uncompressed WAV, presets with thread support, texture formats.</p></div>
     <div class="card"><h3>Steam Deck</h3><p>3D drawn at the full 1280x800 with no upscaler. GOQuality's tiers set scale and upscaler together.</p></div>
     <div class="card"><h3>VR</h3><p>Temporal anti-aliasing in a headset, the renderer the XR docs recommend, and OpenXR foveation that MSAA turns off on PC.</p></div>
   </div>
@@ -327,12 +330,15 @@ npx -y github:laaielichter/godotwright-gameoptimizer costmap ./world</span>
     <div class="card"><h3>No dynamic resolution</h3><p>GOQuality has five tiers (low to cinematic); GOGovernor holds a target frame rate by moving the resolution scale.</p></div>
     <div class="card"><h3>Shader compile stutter</h3><p>GOPrewarm draws every material once behind the loading screen; the probe counts pipeline compilations per frame.</p></div>
     <div class="card"><h3>Lights that never switch off</h3><p><code>lights</code> sets a distance fade from each light's range; optional dual-paraboloid shadows.</p></div>
-    <div class="card"><h3>Worlds built from code<span class="tag-new">0.3</span></h3><p>The live census runs the game, counts the real tree and names the script that built each node. GOWorldPolicy culls it at run time; a GOStreamer generator source streams the cells your code builds.</p></div>
-    <div class="card"><h3>Far from the origin<span class="tag-new">0.3</span></h3><p>32-bit positions jitter from about 8 km. <code>origin</code> adds GOOrigin, which moves the world back by whole cells; bodies keep their velocity, streamers what they loaded.</p></div>
-    <div class="card"><h3>GPU or CPU?<span class="tag-new">0.3</span></h3><p>Every bench splits the frame into script, physics, CPU rendering and GPU time and says per station what bounds it, so you fix the part that limits the frame.</p></div>
-    <div class="card"><h3>Judder on 120 Hz screens<span class="tag-new">0.3</span></h3><p>The audit finds bodies and cameras moved on physics ticks without interpolation; <code>physics</code> turns it on and caps the catch-up steps.</p></div>
-    <div class="card"><h3>Shaders compiled on first launch<span class="tag-new">0.3</span></h3><p><code>export</code> turns on the shader baker (Godot 4.5+) and binary scripts in your export presets.</p></div>
-    <div class="card"><h3>Regressions in pull requests<span class="tag-new">0.3</span></h3><p><code>check</code> fails the CI job when a budget breaks and puts the findings on the pull request as SARIF.</p></div>
+    <div class="card"><h3>Worlds built from code</h3><p>The live census runs the game, counts the real tree and names the script that built each node. GOWorldPolicy culls it at run time; a GOStreamer generator source streams the cells your code builds.</p></div>
+    <div class="card"><h3>Far from the origin</h3><p>32-bit positions jitter from about 8 km. <code>origin</code> adds GOOrigin, which moves the world back by whole cells; bodies keep their velocity, streamers what they loaded.</p></div>
+    <div class="card"><h3>GPU or CPU?</h3><p>Every bench splits the frame into script, physics, CPU rendering and GPU time and says per station what bounds it, so you fix the part that limits the frame.</p></div>
+    <div class="card"><h3>Judder on 120 Hz screens</h3><p>The audit finds bodies and cameras moved on physics ticks without interpolation; <code>physics</code> turns it on and caps the catch-up steps.</p></div>
+    <div class="card"><h3>Shaders compiled on first launch</h3><p><code>export</code> turns on the shader baker (Godot 4.5+) and binary scripts in your export presets.</p></div>
+    <div class="card"><h3>Regressions in pull requests</h3><p><code>check</code> fails the CI job when a budget breaks and puts the findings on the pull request as SARIF, annotations or a job summary.</p></div>
+    <div class="card"><h3>Slower over weeks<span class="tag-new">0.4</span></h3><p>Every run records its git commit. <code>history --trend</code> shows the slope per metric and the run where it jumped; a regression budget fails the run that is worse than the ones before it.</p></div>
+    <div class="card"><h3>A build that keeps growing<span class="tag-new">0.4</span></h3><p><code>size</code> says what an export preset packs, by type and folder, with duplicates and files nothing refers to. Size budgets fail the pull request that makes it larger.</p></div>
+    <div class="card"><h3>2D textures larger than they are drawn<span class="tag-new">0.4</span></h3><p>The audit finds images drawn at half their pixel size or less and the video memory a cap would save; <code>textures --fit-display</code> caps the ones only stretched TextureRects draw.</p></div>
   </div>
 </div></section>
 
@@ -391,11 +397,11 @@ npx -y github:laaielichter/godotwright-gameoptimizer audit ./world
 npx -y github:laaielichter/godotwright-gameoptimizer fix ranges ./world --scene world/world.tscn --dry-run</pre>
     <p class="panel-note">Every tool is a CLI command with <code>--json</code>. <a href="https://github.com/laaielichter/godotwright-gameoptimizer/blob/main/AGENTS.md">AGENTS.md</a> and <a href="https://github.com/laaielichter/godotwright-gameoptimizer/blob/main/llms.txt">llms.txt</a> describe the loop for agents without MCP.</p>
   </div>
-  <p class="caption">On Windows, if <code>npx</code> does not start from the client: <code>"command": "cmd", "args": ["/c", "npx", "-y", ...]</code>. Over MCP the server also offers resources and five prompts: <code>optimize</code>, <code>fix-stutter</code>, <code>reduce-vram</code>, <code>optimize-for-mobile</code>, <code>ci-budget</code>.</p>
+  <p class="caption">On Windows, if <code>npx</code> does not start from the client: <code>"command": "cmd", "args": ["/c", "npx", "-y", ...]</code>. Over MCP the server also offers resources and seven prompts: <code>optimize</code>, <code>fix-stutter</code>, <code>reduce-vram</code>, <code>optimize-for-mobile</code>, <code>ci-budget</code>, <code>size-diet</code>, <code>ci-setup</code>.</p>
 </div></section>
 
 <section id="tools"><div class="wrap">
-  <h2>16 tools</h2>
+  <h2>19 tools</h2>
   <p class="sub">Every tool is both an MCP tool and a CLI command with <code>--json</code>. Run <code>gameoptimizer tools</code> for their input schemas.</p>
   <div class="scroll"><table>
     <thead><tr><th scope="col">Tool</th><th scope="col">CLI</th><th scope="col">What it does</th></tr></thead>
@@ -404,12 +410,12 @@ npx -y github:laaielichter/godotwright-gameoptimizer fix ranges ./world --scene 
     <tr><td><code>optimizer_audit</code></td><td><code>audit</code></td><td>Findings with evidence and the plan, for desktop, mobile, web, Steam Deck or VR.</td></tr>
     <tr><td><code>optimizer_costmap</code></td><td><code>costmap</code></td><td>Predicted cost per world cell, hotspots, a benchmark route.</td></tr>
     <tr><td><code>optimizer_textures</code></td><td><code>textures</code></td><td>GPU memory per texture, largest first.</td></tr>
-    <tr><td><code>optimizer_unused</code><span class="tag-new">0.3</span></td><td><code>unused</code></td><td>Files nothing refers to, by folder and size. Read-only.</td></tr>
+    <tr><td><code>optimizer_unused</code></td><td><code>unused</code></td><td>Files nothing refers to, by folder and size. Read-only.</td></tr>
     <tr><td><code>optimizer_explain</code></td><td><code>explain</code></td><td>Why a finding costs performance and how the fix works.</td></tr>
     </tbody>
     <tbody>
     <tr><th scope="rowgroup" colspan="3" style="background:var(--chip);font-weight:700">Change it</th></tr>
-    <tr><td><code>optimizer_fix</code></td><td><code>fix &lt;name&gt;</code></td><td><code>install</code>, <code>policy</code>, <code>settings</code>, <code>textures</code>, <code>physics</code>, <code>export</code>, <code>origin</code>, <code>audio</code>, <code>lods</code>, <code>lights</code>, <code>ranges</code>, <code>instancing</code>, <code>partition</code>.</td></tr>
+    <tr><td><code>optimizer_fix</code></td><td><code>fix &lt;name&gt;</code></td><td><code>install</code>, <code>policy</code>, <code>settings</code>, <code>textures</code>, <code>physics</code>, <code>export</code>, <code>origin</code>, <code>audio</code>, <code>lods</code>, <code>animation</code><span class="tag-new">0.4</span>, <code>lights</code>, <code>ranges</code>, <code>instancing</code>, <code>partition</code>.</td></tr>
     <tr><td><code>optimizer_undo</code></td><td><code>undo</code></td><td>Takes a fix back; restores every byte. Refuses to overwrite files edited since, unless forced.</td></tr>
     <tr><td><code>optimizer_demo</code></td><td><code>demo</code></td><td>Writes the heavy open-world demo project.</td></tr>
     </tbody>
@@ -422,13 +428,13 @@ npx -y github:laaielichter/godotwright-gameoptimizer fix ranges ./world --scene 
     </tbody>
     <tbody>
     <tr><th scope="rowgroup" colspan="3" style="background:var(--chip);font-weight:700">Agents and pull requests</th></tr>
-    <tr><td><code>optimizer_status</code><span class="tag-new">0.3</span></td><td><code>status</code></td><td>Where the loop stands, and the next call, ready to make.</td></tr>
-    <tr><td><code>optimizer_history</code><span class="tag-new">0.3</span></td><td><code>history</code></td><td>Every benchmark run, oldest first, against the baseline.</td></tr>
+    <tr><td><code>optimizer_status</code></td><td><code>status</code></td><td>Where the loop stands, and the next call, ready to make.</td></tr>
+    <tr><td><code>optimizer_history</code></td><td><code>history</code></td><td>Every benchmark run, oldest first, with its git commit, against the baseline. <code>--trend</code><span class="tag-new">0.4</span> adds the slope per metric and the run where it jumped.</td></tr>
     <tr><td><code>optimizer_size</code><span class="tag-new">0.4</span></td><td><code>size</code></td><td>What the build weighs by type and folder, largest files, duplicates; from the project or a .pck.</td></tr>
     <tr><td><code>optimizer_plan</code><span class="tag-new">0.4</span></td><td><code>plan</code></td><td>The audit's plan as a checklist with the exact call per fix.</td></tr>
     <tr><td><code>optimizer_doctor</code><span class="tag-new">0.4</span></td><td><code>doctor</code></td><td>Pre-flight of the machine and the project, with the command that fixes each problem.</td></tr>
-    <tr><td><code>optimizer_check</code><span class="tag-new">0.3</span></td><td><code>check</code></td><td>Budgets for CI, a findings baseline, SARIF. Exit code 1 on a fail.</td></tr>
-    <tr><td><code>optimizer_report</code><span class="tag-new">0.3</span></td><td><code>report</code></td><td>One Markdown page for a pull request; <code>--write</code> saves it.</td></tr>
+    <tr><td><code>optimizer_check</code></td><td><code>check</code></td><td>Budgets for CI, a findings baseline, SARIF. Exit code 1 on a fail. Size budgets, JUnit XML, GitHub annotations and a job summary<span class="tag-new">0.4</span>.</td></tr>
+    <tr><td><code>optimizer_report</code></td><td><code>report</code></td><td>One Markdown page for a pull request; <code>--write</code> saves it. <code>--format html</code><span class="tag-new">0.4</span> gives one self-contained page.</td></tr>
     </tbody>
   </table></div>
 </div></section>
@@ -443,14 +449,14 @@ npx -y github:laaielichter/godotwright-gameoptimizer fix ranges ./world --scene 
   "$schema": "https://raw.githubusercontent.com/laaielichter/godotwright-gameoptimizer/main/gameoptimizer.schema.json",
   "target": "desktop",
   "ignore": [{ "id": "world/no-occluders", "reason": "indoor levels only" }],
-  "budgets": { "score_min": 60, "high_max": 0, "texture_vram_mb_max": 1500, "frame_ms_p99_max": 20 }
+  "budgets": { "score_min": 60, "high_max": 0, "texture_vram_mb_max": 1500, "size_mb_max": 800, "frame_ms_p99_max": 20 }
 }</pre>
     </div>
     <div>
       <h3>The workflow step</h3>
       <pre class="code"># .github/workflows/performance.yml,
 # after checkout and setup-node
-- run: npx -y github:laaielichter/godotwright-gameoptimizer check . --new-only --sarif gameoptimizer.sarif
+- run: npx -y github:laaielichter/godotwright-gameoptimizer check . --new-only --annotations --summary github --sarif gameoptimizer.sarif
 - uses: github/codeql-action/upload-sarif@v4
   if: always()
   with:
@@ -460,6 +466,9 @@ npx -y github:laaielichter/godotwright-gameoptimizer fix ranges ./world --scene 
   <ul class="clean" style="margin-top:22px">
     <li><code>check --save-baseline</code> writes <code>gameoptimizer.baseline.json</code> to commit; <code>--new-only</code> then fails only on new findings. Drop <code>--new-only</code> until a baseline is committed.</li>
     <li><code>--sarif</code> writes SARIF 2.1.0 with paths from the git repository root, so a Godot project in a subfolder works. The upload step needs <code>security-events: write</code>.</li>
+    <li>Size budgets need no Godot: <code>size_mb_max</code>, <code>size_textures_mb_max</code>, <code>size_audio_mb_max</code> and <code>largest_file_mb_max</code> judge what <code>size</code> reports for the first export preset. A failing one names its largest files.</li>
+    <li><code>regression_percent_max</code> fails a run that is more than that many percent worse than the median of the last comparable runs. A top-level <code>custom</code> object puts budgets on your game's own <code>Performance</code> monitors.</li>
+    <li><code>--annotations</code> prints GitHub <code>::error</code> and <code>::warning</code> commands, so failed budgets and findings show on the changed files. <code>--summary github</code> appends a table to the job summary. <code>--junit</code> writes JUnit XML for GitLab, Jenkins or a test reporter.</li>
     <li>Exit code 0: every budget passed. 1: a budget failed. 2: an error in the input or in <code>gameoptimizer.json</code>.</li>
   </ul>
   <p style="margin-top:18px"><a href="https://github.com/laaielichter/godotwright-gameoptimizer#in-ci">The whole workflow and every budget in the README</a></p>

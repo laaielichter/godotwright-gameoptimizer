@@ -15,7 +15,7 @@
   <a href="https://laaielichter.github.io/godotwright-gameoptimizer/"><b>Website</b></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#the-loop">The loop</a> ·
-  <a href="#new-in-030">New in 0.3.0</a> ·
+  <a href="#new-in-040">New in 0.4.0</a> ·
   <a href="#install-for-your-agent">Install</a> ·
   <a href="#tools">Tools</a> ·
   <a href="#in-ci">In CI</a> ·
@@ -38,7 +38,8 @@ open worlds; the 2D, audio, script, load-time and export rules apply to every ga
   every byte.
 - **Proves it.** The same camera route before and after: frame times, hitches, draw calls, memory, a pixel
   comparison of every screenshot, and what bounds the frame. A fix that does not win is undone.
-- **Keeps it fast.** `check` fails the pull request that breaks a budget and puts the findings on it as SARIF.
+- **Keeps it fast and small.** `check` fails the pull request that breaks a performance or build-size budget and
+  puts the findings on it as SARIF, GitHub annotations, a job summary or JUnit XML.
 
 By [laaielichter](https://github.com/laaielichter). MIT. Node 20+, zero dependencies, no build step.
 Part of the **Godotwright** family: [Godotwright](https://github.com/laaielichter/Godotwright) keeps your agent's Godot
@@ -122,7 +123,8 @@ optimizer_check                         budgets in CI (exit 1 on a fail)     no 
 ```
 
 On the CLI the same steps are `status`, `audit`, `bench --label baseline`, `fix <step>`, `bench --label <step>`,
-`compare <step>`, `undo` and `check`.
+`compare <step>`, `undo` and `check`. Around the loop: `doctor` checks the machine and the project before the first
+run, `plan` gives the audit's plan as a checklist with the exact call per fix, and `size` says what the build weighs.
 
 Keep a fix only when `compare` says "improvement, picture unchanged". On "mixed" (faster at p50, slower at p99) or
 "more hitches", look at the hitches, then tune or undo. When the picture was not compared (fly mode, headless, no
@@ -130,30 +132,39 @@ display), measure both runs in `stations` mode with a display first. The bound o
 matter: when the frame is GPU-bound, settings and textures matter more than nodes; when it is CPU-bound in
 rendering, ranges, instancing and partition do. The audit's plan marks those steps.
 
-## New in 0.3.0
+## New in 0.4.0
 
 The five biggest changes. The full list is in the [CHANGELOG](CHANGELOG.md).
 
-1. **What bounds the frame.** The probe splits every frame into script, physics, CPU rendering and GPU time.
-   `bench` names the bound per station and over the run (`gpu`, `cpu-render`, `script`, `physics`, `vsync`, or
-   `unknown` with the reason, such as headless or a software renderer) and the fixes that matter most for it.
-   `compare` says which part a fix moved, and which part to cut next.
-2. **Export rules and the `export` fix.** The audit flags presets without the shader baker on Godot 4.5+ (Forward+
-   and Mobile), scripts exported as text, files the game loads that a preset leaves out, and unused files a preset
-   still packs. `fix export` turns on the shader baker and compressed binary scripts in `export_presets.cfg`, and
-   nothing else.
-3. **Physics feel.** The audit finds interpolation off while scripts move bodies below 120 ticks (judder on 120 to
-   165 Hz screens), the default cap of 8 steps per frame with 100 or more moving bodies, and cameras that copy a body
-   in `_process`. `fix physics` turns interpolation on and, with `max_steps`, sets the cap.
-4. **GOOrigin, a floating origin.** `fix origin` adds it under the world scene's root. Past 2 km from the origin the
-   world moves back by whole cells in one physics frame. Bodies keep their velocity, streamers keep what they loaded.
-5. **GOStreamer generator sources.** A world your code builds can now stream:
-   `streamer.register_source(&"terrain", 64.0, build_cell, release_cell)` builds each cell on a worker thread as it
-   comes in range, with the same frame budget, radii and prediction as chunk scenes.
+1. **Build size, without Godot.** `size` reports what an export preset packs by type and folder, the largest files,
+   the same content shipped twice and shipped files nothing refers to, from the project or from an exported
+   `.pck`. Each large item names the call that shrinks it. Size budgets in `gameoptimizer.json` (`size_mb_max`,
+   `size_textures_mb_max`, `size_audio_mb_max`, `largest_file_mb_max`) make `check` fail when the build grows.
+2. **24 new audit rules.** 2D textures drawn at half their pixel size or less, with the video memory a cap would
+   save; per-frame script work (`queue_redraw()` every frame, a RichTextLabel rebuilt every frame, untyped
+   arithmetic in hot loops, a scene instantiated every frame without a pool); contact monitoring and concave shapes
+   on moving bodies; particles, fonts, UI nesting and clipping, run settings, imported animations, and the `web`
+   target (download size, files too large for a browser, uncompressed audio, threads, texture formats).
+3. **CI outputs.** `check` writes JUnit XML (`--junit`), GitHub annotations (`--annotations`) and a Markdown job
+   summary (`--summary`), next to SARIF. See [In CI](#in-ci).
+4. **A trend over the runs.** Benchmark runs record their git commit. `history --trend` shows the slope per metric
+   and the run where it jumped; the budget `regression_percent_max` fails a run that is worse than the median of
+   earlier comparable runs. Your game's own `Performance` custom monitors are in every report and can have budgets.
+5. **A plan, a pre-flight and an HTML report.** `plan` gives the audit's plan as a checklist with the exact call,
+   expected effect, risk and measure step per fix. `doctor` checks Node, Godot, the display and GPU, the runtime
+   kit, the import cache, export presets and write access, each with the command that fixes it.
+   `report --format html` writes one self-contained page: a sortable findings table, the cost map as a heat map,
+   sparklines of the runs and screenshots.
 
-Also new: budgets, a findings baseline and SARIF in [`optimizer_check`](#in-ci), `optimizer_status`,
-`optimizer_history`, `optimizer_report`, `optimizer_unused`, `target` (desktop, mobile, web, Steam Deck, VR), the
-Claude Code plugin and the Gemini CLI extension.
+Also new: the fix `animation` (turns the import's animation optimizer back on for animated models),
+`fix textures --fit-display` (caps the 2D textures that only stretched TextureRects draw), the MCP prompts
+`size-diet` and `ci-setup`, and resources for the size report and the trend. A hardening pass: unknown tool inputs
+are refused with a "did you mean" hint, a fix that fails while writing puts every file back, fixes do not write
+through a symbolic link that leads out of the project, and `compare` says "not comparable" for runs on different
+hardware.
+
+0.3.0 brought the verdict on what bounds each frame, budgets and SARIF in `check`, the `export`, `physics` and
+`origin` fixes, GOStreamer generator sources, targets, the Claude Code plugin and the Gemini CLI extension.
 
 ## What it solves
 
@@ -179,7 +190,9 @@ engine leaves to you, and what this tool does about it.
 | **Every player compiles every shader** on the first launch of the exported game. | `export` turns on the shader baker (Godot 4.5+) and binary scripts in `export_presets.cfg`. |
 | **Where is it slow?** You find out by flying around. | The **world cost map** predicts triangles, draw calls and shadowed lights per cell from the files, finds the hotspots and writes a benchmark route through them. |
 | **Did the optimization break the look?** | `bench` takes a screenshot at every station; `compare` checks them pixel by pixel next to the numbers. Runs use a fixed time step, so the sun and animations are in the same state in both. |
-| **A pull request makes it slower**, and nobody notices. | `check` fails the CI job when a budget breaks and puts the findings on the pull request as SARIF. |
+| **A pull request makes it slower**, and nobody notices. | `check` fails the CI job when a budget breaks and puts the findings on the pull request as SARIF, annotations or a job summary. |
+| **It gets slower over weeks**, a little per commit. | Every run records its git commit. `history --trend` shows the slope per metric and the run where it jumped; `regression_percent_max` fails a run that is worse than the median of earlier runs. |
+| **The build grows**, and nobody knows what is in it. | `size` reports what an export preset packs by type and folder, the largest files, duplicates and shipped files nothing refers to, without Godot or from a `.pck`. Size budgets fail the pull request that makes it larger. |
 | **Importing on a machine without a GPU hangs** on VRAM-compressed textures (the GPU compressor runs on a software driver). | `import` and `bench` select the CPU compressor for the length of the import. |
 
 Everything an agent changes is journaled: `undo` restores every byte.
@@ -263,7 +276,7 @@ without measured budgets and every fix work without Godot.
 
 ## Tools
 
-Sixteen tools. Each is also a CLI command (`gameoptimizer <command> --json`); `gameoptimizer tools` prints their
+Nineteen tools. Each is also a CLI command (`gameoptimizer <command> --json`); `gameoptimizer tools` prints their
 input schemas.
 
 | Tool | CLI | What it does |
@@ -349,7 +362,9 @@ input schemas.
   presets that ship scripts as text.
 - **Targets** (`target`): the renderer phones, browsers and headsets run and the effects it lacks, ETC2/ASTC import,
   textures over 2048 px on mobile, lights per mesh over the Mobile and Compatibility limits, occluders on the web,
-  native resolution on the Steam Deck, temporal AA and foveation with MSAA in VR. `export_presets.cfg` is evidence
+  native resolution on the Steam Deck, temporal AA and foveation with MSAA in VR. For `web` also the build itself: a
+  download of 50 MB or more, single files of 50 MB or more, 10 MB or more of uncompressed WAV, presets with thread
+  support (the host must send cross-origin isolation headers), VRAM-compressed textures without ETC2/ASTC copies. `export_presets.cfg` is evidence
   only; it never changes the target.
 - **2D texture sizes**: images that Sprite2D, AnimatedSprite2D, TextureRect and NinePatchRect nodes draw at half
   their pixel size or less, from the scale chain, the control's rect, the viewport and stretch settings and Camera2D

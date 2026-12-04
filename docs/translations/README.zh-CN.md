@@ -15,7 +15,7 @@
   <a href="https://laaielichter.github.io/godotwright-gameoptimizer/"><b>官网</b></a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#工作流">工作流</a> ·
-  <a href="#030-新增">0.3.0 新增</a> ·
+  <a href="#040-新增">0.4.0 新增</a> ·
   <a href="#为你的智能体安装">安装</a> ·
   <a href="../../README.md#tools">工具</a> ·
   <a href="../../README.md#in-ci">接入 CI</a> ·
@@ -32,7 +32,8 @@
 - **从文件里就能找到问题。** 审计不需要 Godot。在 19 368 个节点的演示世界上，耗时不到一秒。
 - **可回滚地修复。** 世界流式加载、可见距离、灯光淡出、纹理与音频压缩、画质档位、物理插值、着色器预烘焙、浮动原点。每一处改动都有日志记录，`undo` 会逐字节还原。
 - **能证明效果。** 同一条相机路径，改前改后各跑一次：帧时间、卡顿、绘制调用、内存、每张截图的逐像素对比，以及这一帧到底被什么卡住。没有收益的修复会被撤销。
-- **让性能一直稳。** `check` 会让破坏预算的拉取请求直接失败，并把问题项以 SARIF 形式贴到该请求上。
+- **让性能一直稳，包体不变大。** `check` 会让破坏性能预算或包体大小预算的拉取请求直接失败，并把问题项以 SARIF、
+  GitHub 注解、任务摘要或 JUnit XML 的形式交给该请求。
 
 作者 [laaielichter](https://github.com/laaielichter)。MIT 许可。Node 20+，零依赖，无需构建步骤。
 属于 **Godotwright** 系列：[Godotwright](https://github.com/laaielichter/Godotwright) 保证智能体写的 Godot
@@ -116,36 +117,45 @@ optimizer_check                         budgets in CI (exit 1 on a fail)     no 
 ```
 
 在 CLI 上，同样的步骤是 `status`、`audit`、`bench --label baseline`、`fix <step>`、`bench --label <step>`、
-`compare <step>`、`undo` 和 `check`。
+`compare <step>`、`undo` 和 `check`。流程之外还有三个命令：`doctor` 在第一次运行前检查机器和工程，`plan` 把审计的计划
+列成清单并给出每个修复的确切调用，`size` 告诉你构建包有多大。
 
 只有当 `compare` 输出「有提升，画面未变」时才留下这次修复。如果结果是「混合」（p50 更快但 p99 更慢）或
 「卡顿变多」，先去看卡顿，再做微调或撤销。如果这一轮没能对比画面（飞行模式、无头、没有显示器），先用
 `stations` 模式在带显示器的环境里把两次都测一遍。基线的瓶颈说明了哪些步骤才重要：当帧受限于 GPU 时，
 设置和纹理比节点更重要；当瓶颈在 CPU 渲染时，可见距离、实例化和分块才是关键。审计给出的计划会标出这些步骤。
 
-## 0.3.0 新增
+## 0.4.0 新增
 
 五项最大的变化。完整列表见 [CHANGELOG](../../CHANGELOG.md)。
 
-1. **一帧到底卡在哪儿。** 探针把每一帧拆成脚本、物理、CPU 渲染和 GPU 时间。
-   `bench` 会按站点、并在整轮运行上给出瓶颈（`gpu`、`cpu-render`、`script`、`physics`、`vsync`，或者
-   `unknown` 并附带原因，比如无头模式或软件渲染器），以及对该瓶颈最有效的修复。
-   `compare` 会指出这次修复动了哪个环节，以及下一步该削哪一块。
-2. **导出规则与 `export` 修复。** 审计会标出：在 Godot 4.5+（Forward+ 和 Mobile）上没开着色器烘焙的预设、
-   以文本形式导出的脚本、预设漏掉但游戏运行时会读取的文件，以及预设仍然打包的无用文件。`fix export`
-   会在 `export_presets.cfg` 里打开着色器烘焙和压缩二进制脚本，别的什么都不改。
-3. **物理手感。** 审计会发现：脚本在低于 120 tick 的情况下移动刚体却没开插值（在 120 到 165 Hz 屏幕上会抖动）、
-   每帧默认上限 8 步而活动刚体有 100 个以上、以及相机在 `_process` 里直接拷贝刚体位置。`fix physics`
-   会打开插值，配合 `max_steps` 时还会改上限。
-4. **GOOrigin，一个浮动原点。** `fix origin` 把它挂在世界场景的根节点下。离原点超过 2 公里后，
-   世界会在一个物理帧内按整格回移。刚体保持速度，流式加载器保持已加载的内容。
-5. **GOStreamer 的生成器数据源。** 由你的代码构建出来的世界现在也能流式加载：
-   `streamer.register_source(&"terrain", 64.0, build_cell, release_cell)` 会在工作线程上按需构建每个进入范围的
-   单元格，帧预算、半径和预测与区块场景完全一致。
+1. **不用 Godot 就能看包体大小。** `size` 按类型和目录报告一个导出预设会打包哪些内容、最大的文件、
+   内容相同却打包了两次的文件，以及打进包里却没有任何地方引用的文件；数据可以来自工程，也可以来自导出的
+   `.pck`。每个大项都附带能把它缩小的调用。`gameoptimizer.json` 里的大小预算（`size_mb_max`、
+   `size_textures_mb_max`、`size_audio_mb_max`、`largest_file_mb_max`）会在包体变大时让 `check` 失败。
+2. **24 条新审计规则。** 实际绘制尺寸只有像素尺寸一半或更小的 2D 纹理，并给出限制尺寸后能省下的显存；
+   每帧都在做的脚本工作（每帧调用 `queue_redraw()`、每帧重建 RichTextLabel、热循环里的无类型算术、
+   每帧实例化场景却不用对象池）；大量刚体开启接触监测、活动刚体使用凹形碰撞体；还有粒子、字体、
+   UI 嵌套与裁剪、运行设置、导入的动画，以及 `web` 目标（下载体积、对浏览器来说过大的文件、未压缩音频、
+   线程、纹理格式）。
+3. **CI 输出。** 除了 SARIF，`check` 还能写出 JUnit XML（`--junit`）、GitHub 注解（`--annotations`）和
+   Markdown 任务摘要（`--summary`）。见[接入 CI](../../README.md#in-ci)。
+4. **多次运行的趋势。** 基准运行会记下当时的 git 提交。`history --trend` 给出每项指标的斜率，以及它是在哪一次
+   运行跳变的；预算 `regression_percent_max` 会让比此前可比运行的中位数更差的那次运行失败。你的游戏自己注册的
+   `Performance` 自定义监视器会出现在每份报告里，也可以为它们设预算。
+5. **计划清单、环境预检和 HTML 报告。** `plan` 把审计的计划列成清单，每个修复都有确切的调用、预期效果、风险和
+   之后的测量步骤。`doctor` 检查 Node、Godot、显示器与 GPU、运行时套件、导入缓存、导出预设和写权限，
+   每一项都附带修复它的命令。`report --format html` 写出一个自包含的页面：可排序的问题项表格、
+   热力图形式的成本地图、各次运行的迷你折线图和截图。
 
-其他新增：预算、问题项基线与 SARIF（见 [`optimizer_check`](../../README.md#in-ci)）、`optimizer_status`、
-`optimizer_history`、`optimizer_report`、`optimizer_unused`、`target`（desktop、mobile、web、Steam Deck、VR）、
-Claude Code 插件与 Gemini CLI 扩展。
+其他新增：修复 `animation`（为带动画的模型重新打开导入时的动画优化器）、`fix textures --fit-display`
+（只限制那些仅由拉伸的 TextureRect 绘制的 2D 纹理的尺寸）、MCP 提示词 `size-diet` 和 `ci-setup`，
+以及包体报告和趋势两个资源。还做了一轮加固：未知的工具参数会被拒绝并提示「你是不是想写……」，
+写入中途失败的修复会把所有文件恢复原状，修复不会顺着指向工程之外的符号链接写文件，
+在不同硬件上测得的两次运行 `compare` 会判为「不可比较」。
+
+0.3.0 带来了每帧瓶颈的判定、`check` 里的预算与 SARIF、`export`、`physics` 和 `origin` 三个修复、
+GOStreamer 的生成器数据源、目标平台（`target`）、Claude Code 插件与 Gemini CLI 扩展。
 
 ## 它解决什么问题
 
@@ -166,11 +176,13 @@ Godot 4 的渲染很漂亮，但大型世界每次都会撞上同一堵墙。下
 | **代码构建的世界不会流式加载。** 因为没有区块场景可加载。 | GOStreamer 的**生成器数据源**（`register_source`）会在工作线程上、在单元格进入范围时向你的代码索要该格的节点，并在帧预算内挂载。 |
 | **离原点越远，精度越差。** 32 位坐标大约在 8 公里外开始抖动。 | `origin` 加入 **GOOrigin**：走出 2 公里后，世界在一个物理帧内整格回移。刚体保持速度，流式加载器保持已加载内容。 |
 | **到底是 GPU 还是 CPU？** Godot 的 process time 是过去一秒里最慢的那帧，还把渲染算了进去。 | `bench` 把每帧拆成脚本、物理、CPU 渲染和 GPU 时间，并按站点说明瓶颈在哪；`compare` 说明这次修复动了哪个环节。 |
-| **120 Hz 屏幕上的抖动。** 刚体在 60 Hz 的物理 tick 上移动。 | 审计会发现 tick 上开着插值的运动，以及让一个慢帧拖慢下一帧的步数上限。`physics` 打开插值并调整上限。 |
+| **120 Hz 屏幕上的抖动。** 刚体在 60 Hz 的物理 tick 上移动。 | 审计会发现在 tick 上移动却没开插值的情况，以及让一个慢帧拖慢下一帧的步数上限。`physics` 打开插值并调整上限。 |
 | **每个玩家首次启动导出包时都要编译所有着色器。** | `export` 在 `export_presets.cfg` 里打开着色器烘焙（Godot 4.5+）和二进制脚本。 |
 | **哪里慢？** 只能靠飞来飞去摸索。 | **世界成本地图**从文件预测每格的三角面、绘制调用和带阴影灯光，找出热点，并写出一条穿过热点的基准路线。 |
 | **优化把画面改坏了没有？** | `bench` 在每个站点截图；`compare` 把截图与数字并排逐像素比较。运行使用固定时间步，所以太阳和动画在两次运行中处于同一状态。 |
-| **一个拉取请求让性能变慢**，却没人发现。 | 预算被打破时 `check` 让 CI 任务失败，并把问题项以 SARIF 贴到该拉取请求上。 |
+| **一个拉取请求让性能变慢**，却没人发现。 | 预算被打破时 `check` 让 CI 任务失败，并把问题项以 SARIF、注解或任务摘要的形式贴到该拉取请求上。 |
+| **性能是几周里一点点变慢的**，每次提交只慢一点。 | 每次运行都记下 git 提交。`history --trend` 给出每项指标的斜率和发生跳变的那次运行；`regression_percent_max` 会让比此前运行的中位数更差的运行失败。 |
+| **包体越来越大**，却没人清楚里面装了什么。 | `size` 按类型和目录报告导出预设打包的内容、最大的文件、重复文件，以及打进包里却无人引用的文件；不需要 Godot，也可以直接读 `.pck`。大小预算会让把包体变大的拉取请求失败。 |
 | **在没有 GPU 的机器上导入会卡住**，卡在 VRAM 压缩纹理上（GPU 压缩器跑在软件驱动上）。 | `import` 和 `bench` 会在整个导入期间选用 CPU 压缩器。 |
 
 智能体改动的每一项都有日志：`undo` 会逐字节还原。
@@ -244,8 +256,9 @@ args = ["-y", "github:laaielichter/godotwright-gameoptimizer", "mcp"]
 
 **不用 MCP？** 每个工具也是一个带 `--json` 的 CLI 命令。[AGENTS.md](../../AGENTS.md) 和 [llms.txt](../../llms.txt)
 描述了整个流程；[skills/gameoptimizer](../../skills/gameoptimizer/SKILL.md) 就是同样内容的智能体技能。通过 MCP，
-服务器还提供资源（流程、技能、运行时 API、`gameoptimizer://explain/{topic}`）和五个提示词：
-`optimize`、`fix-stutter`、`reduce-vram`、`optimize-for-mobile`、`ci-budget`。
+服务器还提供资源（流程、技能、运行时 API、`gameoptimizer://explain/{topic}`，以及当前工程的包体报告
+`gameoptimizer://project/size` 和基准趋势 `gameoptimizer://project/trend`）和七个提示词：
+`optimize`、`fix-stutter`、`reduce-vram`、`optimize-for-mobile`、`ci-budget`、`size-diet`、`ci-setup`。
 
 实测需要 Godot 4（4.3 或更新；开发时用的是 4.7.2）：传入 `godot` 或设置 `GODOT`。路径不存在或跑不起来就是报错，
 绝不会退回到 PATH 上的另一个 godot。审计、成本地图、不带实测预算的 `check`，以及所有修复，都不需要 Godot。
