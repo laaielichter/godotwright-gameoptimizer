@@ -1,11 +1,15 @@
 name: Release
 
-# When a version tag like v0.3.0 is pushed, create the GitHub release with the notes for that version from
-# CHANGELOG.md. A release made on the website (which also makes the tag) gets its notes filled in the same way.
+# Creates the GitHub release with the notes for a version from CHANGELOG.md, in two ways:
+# - a version tag like v0.3.0 is pushed (a release made on the website, which also makes the tag, gets its notes
+#   filled in the same way);
+# - main moves to a package.json version that has no tag yet: the tag and the release are made on that commit.
 on:
   push:
     tags:
       - "v*"
+    branches:
+      - main
 
 permissions:
   contents: write
@@ -18,24 +22,47 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Notes for this version from CHANGELOG.md
+      - name: Which version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          if [ "$(node -p "require('./package.json').version")" != "$version" ]; then
-            echo "package.json is not at version $version"
-            exit 1
+          pkg="$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+            if [ "v$pkg" != "$tag" ]; then
+              echo "package.json is not at version ${tag#v}"
+              exit 1
+            fi
+          else
+            tag="v$pkg"
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+              echo "$tag is already released; nothing to do"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Notes for this version from CHANGELOG.md
+        if: steps.version.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          version="${TAG#v}"
           awk -v v="$version" '/^## /{ printing = ($2 == v) } printing' CHANGELOG.md > notes.md
           if [ ! -s notes.md ]; then
             echo "CHANGELOG.md has no section for version $version"
             exit 1
           fi
       - name: Create the release, or fill in the notes of one made on the website
+        if: steps.version.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TAG" --notes-file notes.md
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag
           else
-            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+            gh release create "$TAG" --title "$TAG" --notes-file notes.md --target "$GITHUB_SHA"
           fi

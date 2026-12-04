@@ -135,9 +135,9 @@ Node 20 or newer, ESM, zero runtime dependencies, no build step: `npx github:...
   `.claude-plugin/marketplace.json` lists it. `gemini-extension.json` and `GEMINI.md`: the Gemini CLI extension.
 - `scripts/sync-version.mjs`: writes package.json's version into `server.json`, the plugin and the extension
   (`npm version` runs it). `test/run.mjs`: runs every `test/*.test.mjs` with `node --test`.
-- Releases: add the version's section to `CHANGELOG.md` (`## X.Y.Z`), run `npm version X.Y.Z`, merge, then push the
-  tag `vX.Y.Z`. The Release workflow (`.github/workflows/release.yml`) makes the GitHub release with that section as
-  its notes. Installs run from GitHub (`npx -y github:laaielichter/godotwright-gameoptimizer`), not from npm.
+- Releases: add the version's section to `CHANGELOG.md` (`## X.Y.Z`), run `npm version X.Y.Z` and merge. The
+  Release workflow (`.github/workflows/release.yml`) sees the new version on main, makes the tag `vX.Y.Z` and the
+  GitHub release with that section as its notes (pushing the tag yourself works too). Installs run from GitHub (`npx -y github:laaielichter/godotwright-gameoptimizer`), not from npm.
 
 ### Rules
 
