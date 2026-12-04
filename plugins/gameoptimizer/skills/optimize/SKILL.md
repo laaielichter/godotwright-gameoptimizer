@@ -32,7 +32,9 @@ there instead of starting over.
    calls, nodes and memory, not the milliseconds.
 3. For each plan step, in order: `optimizer_fix {project, fix, ...}`. Then `optimizer_bench {label: "<fix>"}` and
    `optimizer_compare {run: "<fix>"}`. Pass `reimport: true` to the bench after `textures`, `lods` or `audio`: they
-   edit `.import` files. Use `dry_run: true` first when unsure.
+   edit `.import` files. Use `dry_run: true` first when unsure. So do `animation` (the import's animation optimizer
+   back on for animated models; `compress: true` also compresses them, which is lossy) and `textures` with
+   `fit_display: true` (a size cap for 2D textures that only stretched TextureRects draw).
 4. Verdict "improvement, picture unchanged": keep it and commit. "regression": `optimizer_undo`. "mixed" or "more
    hitches": look at the hitches, then tune or undo. "the picture changed": look at the screenshots in `shots`, then
    keep, tune (`pixels`, `load_radius`, `far_radius`) or undo. "the picture was not compared": measure both runs in

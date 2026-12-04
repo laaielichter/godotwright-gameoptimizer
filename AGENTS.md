@@ -20,7 +20,7 @@ The loop:
    reason). `bound.fixes` are the plan steps that matter most for it, and the audit's plan marks them `matters`.
 3. One `optimizer_fix` at a time, in the plan's order. Use `dry_run` first when unsure.
 4. `optimizer_bench` with a new label, then `optimizer_compare`. After the `textures`, `lods` or `audio` fix pass
-   `reimport: true`. `frame.text` of the comparison says which part of the frame the fix moved; when that part did
+   `reimport: true` (also after `animation`, which turns the import's animation optimizer back on). `frame.text` of the comparison says which part of the frame the fix moved; when that part did
    not limit the frame, the next fix should cut the part it names.
 5. Keep the fix only when the verdict is "improvement, picture unchanged". On "regression", run `optimizer_undo` or
    tune the fix (`pixels`, `cell_size`, `load_radius`) and try again. On "mixed" (faster at p50 but slower in the
@@ -97,6 +97,13 @@ Node 20 or newer, ESM, zero runtime dependencies, no build step: `npx github:...
   feel), `loadtime`, `targets`, `runtime` and `export` each get `(project, ctx)` and may export their own `EXPLAIN`
   topics. `src/audit.mjs` runs them and builds the plan. `src/explain.mjs`: the texts of `optimizer_explain` and the
   one resolver for topics and finding ids.
+- More families in `src/analyze/`, each with its own `EXPLAIN` topics and listed in `FAMILIES` (`src/audit.mjs`):
+  `hotpath` (per-frame script rules that use `annotate` and `reachable` of `scripts.mjs`), `bodies` (contact
+  monitors, concave shapes on moving bodies), `particles`, `ui`, `fonts`, `app` (input accumulation, low processor
+  mode, tick rate, the mobile frame cap), `animation` (the import's animation optimizer; `src/fix/animation.mjs` is
+  its fix) and `display` (2D textures drawn smaller than their size; `src/fix/display.mjs` is the `fit_display` part
+  of the textures fix). `scenes.mjs` is what they share: the game's scenes, the root scenes with instances expanded
+  once per audit, Control and container classes.
 - `src/config.mjs`: `gameoptimizer.json` (target, ignores, budgets), checked strictly; `gameoptimizer.schema.json`
   describes the same file for editors. `src/sarif.mjs`: findings as SARIF 2.1.0. `src/deps.mjs`: the resource
   dependency graph behind the load-time rules and `optimizer_unused`.
