@@ -9,5 +9,6 @@ import { TOOLS as HISTORY } from "./history.mjs";
 import { TOOLS as REPORT } from "./report.mjs";
 import { TOOLS as CHECK } from "./check.mjs";
 import { TOOLS as UNUSED } from "./unused.mjs";
+import { TOOLS as SIZE } from "./size.mjs";
 
-export const EXTRA_TOOLS = [...STATUS, ...HISTORY, ...REPORT, ...CHECK, ...UNUSED];
+export const EXTRA_TOOLS = [...STATUS, ...HISTORY, ...REPORT, ...CHECK, ...UNUSED, ...SIZE];

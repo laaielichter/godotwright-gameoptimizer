@@ -9,6 +9,7 @@ import { buildCostMap, routeFromCostMap } from "./costmap.mjs";
 import { editProjectSettings } from "./fix/settings.mjs";
 import { RUNTIME_DIR } from "./fix/install.mjs";
 import { decodePng } from "./png.mjs";
+import { gitCommit, customMonitors } from "./trend.mjs";
 
 const WITHOUT_GODOT = "The audit, the cost map and every fix work without Godot; only measuring needs it.";
 const GODOT_HINT = `Pass \`godot\` with the path of the Godot 4 binary, or set the GODOT environment variable. ${WITHOUT_GODOT}`;
@@ -429,6 +430,10 @@ export async function bench(root, options = {}) {
     // How the run was started, which the probe cannot see: the scene launched (a boot or loading scene can change
     // to another before the end, and the probe reports the scene it ended in) and the --resolution asked for (null:
     // the window the project opens). optimizer_status repeats them for the run after a fix.
+    // The commit the run was measured at, read from .git without running git (null fields without a repository).
+    // Whether the working tree had uncommitted changes is not known, and not guessed.
+    const git = gitCommit(project.root);
+    if (git) report.git = git;
     writeFileSync(out, JSON.stringify({ ...report, label, route: routeFile, launched_scene: scene, requested_resolution: options.resolution ?? null, errors: result.errors }, null, 1));
     return result;
   } finally {
@@ -724,6 +729,22 @@ function verdictOf({ performance, visual, speed, hitches, unseen }) {
 }
 
 /**
+ * The game's own monitors (Performance.add_custom_monitor) that both runs recorded: average and highest value. What
+ * a higher value means is the game's to say, so a move beyond the noise is "changed", never better or worse.
+ */
+function customRows(a, b, row) {
+  const [ca, cb] = [customMonitors(a), customMonitors(b)];
+  const out = [];
+  for (const name of Object.keys(ca).filter((k) => Object.hasOwn(cb, k)).sort()) {
+    for (const stat of ["avg", "max"]) {
+      const r = row(`custom ${name} (${stat})`, ca[name][stat], cb[name][stat]);
+      if (r) out.push({ ...r, verdict: r.verdict === "same" ? "same" : "changed" });
+    }
+  }
+  return out;
+}
+
+/**
  * Compares a run with a baseline. `performance` judges the frame time percentiles (better, same, worse, or mixed
  * when some got better and others worse); the verdict also weighs the hitches and whether the picture was compared.
  */
@@ -765,6 +786,7 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
       row(`primitives ${pass} (avg)`, a.passes?.[pass]?.primitives?.avg, b.passes?.[pass]?.primitives?.avg, true, 1),
       row(`objects ${pass} (avg)`, a.passes?.[pass]?.objects?.avg, b.passes?.[pass]?.objects?.avg, true, 1),
     ]),
+    ...customRows(a, b, row),
   ].filter(Boolean);
   const boundA = frameBound(a);
   const boundB = frameBound(b);
