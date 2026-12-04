@@ -100,7 +100,7 @@ export const TOOLS = [
       properties: {
         project: projectProp,
         write: { type: "boolean", description: "Also write the report to .gameoptimizer/report.md." },
-        top: { type: "number", description: "How many findings the audit table lists (default 10)." },
+        top: { type: "integer", minimum: 1, description: "How many findings the audit table lists (default 10)." },
         audit: { type: "boolean", description: "Include the audit (default true). false: only the journal and the benchmarks, which takes no time on a large project." },
         baseline: { type: "string", description: 'Label of the baseline run (default "baseline").' },
         format: { type: "string", enum: FORMATS, description: "markdown (default), or html: one self-contained page (inline CSS and SVG, no network requests, light and dark) with a sortable findings table, the cost map as a heat map, a sparkline of the runs and the latest screenshots embedded up to a size cap. With write it is saved as .gameoptimizer/report.html." },
@@ -111,7 +111,7 @@ export const TOOLS = [
     cli: { command: "report", positional: ["project"], summary: "Markdown report: audit, fixes, benchmarks (--write saves it)" },
     handler(a) {
       const project = new Project(a.project ?? ".");
-      const top = Number.isFinite(a.top) && a.top >= 0 ? Math.floor(a.top) : 10;
+      const top = a.top ?? 10;
       if (enumInput(a.format, "format", FORMATS, "markdown") === "html") {
         const base = a.baseline ?? "baseline";
         const html = buildHtmlReport(project, { top, withAudit: a.audit !== false, baseline: base, h: history(project, { baseline: base }), runs: benchRuns(project) });
