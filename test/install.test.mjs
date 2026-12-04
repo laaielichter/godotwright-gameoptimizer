@@ -82,7 +82,7 @@ test("server.json, the Claude Code plugin and the Gemini CLI extension carry pac
   assert.equal(json("gemini-extension.json").version, pkg.version);
   assert.match(pkg.scripts.version, /^node scripts\/sync-version\.mjs && git add /);
   for (const file of [...VERSIONED, ...PAGES]) assert.ok(pkg.scripts.version.includes(file), `npm version does not stage ${file}`);
-  for (const file of PAGES) assert.match(readFileSync(join(root, file), "utf8"), new RegExp(`"softwareVersion": "${pkg.version.replace(/\./g, "\\.")}"`), file);
+  for (const file of PAGES) assert.ok(readFileSync(join(root, file), "utf8").includes(`"softwareVersion": "${pkg.version}"`), file);
 });
 
 test("sync-version writes a new version into every file, keeps the rest byte for byte, and a second run changes nothing", () => {

@@ -3,7 +3,7 @@
 // table that sorts with a few lines of inline JavaScript, and the latest screenshots as data URIs up to a size cap
 // (larger ones are linked relatively). Every string that comes from the project (file, node and run names, titles)
 // is escaped: a project is untrusted input to a page someone opens in a browser.
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { join, sep } from "node:path";
 import { OptimizerError } from "./project.mjs";
 import { audit } from "./audit.mjs";
@@ -111,12 +111,23 @@ function shotsSection(project, run, budget) {
     const file = join(dir, s.shot);
     // Only a regular PNG file inside the bench folder is embedded: never a link, and never a file outside it (a page
     // made to be shared must not carry a key or a .env file that a link points at).
-    let data;
+    // The file is opened first (never through a link where the system can refuse one), then what was opened is
+    // judged: a regular file, the same file the name points at now, and inside the bench folder.
+    let data = null;
+    let fd;
     try {
-      if (!lstatSync(file).isFile()) continue;
-      if (!realpathSync(file).startsWith(benchReal + sep)) continue;
-      data = readFileSync(file);
+      fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     } catch { continue; }
+    try {
+      const st = fstatSync(fd);
+      const named = lstatSync(file);
+      if (st.isFile() && !named.isSymbolicLink() && named.ino === st.ino && named.dev === st.dev && realpathSync(file).startsWith(benchReal + sep)) data = readFileSync(fd);
+    } catch {
+      data = null;
+    } finally {
+      closeSync(fd);
+    }
+    if (!data) continue;
     if (data.length < 8 || !data.subarray(0, 8).equals(PNG_MAGIC)) continue;
     const href = relHref(["bench", run.label, s.shot]);
     const bytes = data.length;
