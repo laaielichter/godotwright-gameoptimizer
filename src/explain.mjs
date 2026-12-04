@@ -8,6 +8,14 @@ import { EXPLAIN as LOADTIME } from "./analyze/loadtime.mjs";
 import { EXPLAIN as TARGETS } from "./analyze/targets.mjs";
 import { EXPLAIN as RUNTIME } from "./analyze/runtime.mjs";
 import { EXPLAIN as EXPORT } from "./analyze/export.mjs";
+import { EXPLAIN as HOTPATH } from "./analyze/hotpath.mjs";
+import { EXPLAIN as BODIES } from "./analyze/bodies.mjs";
+import { EXPLAIN as PARTICLES } from "./analyze/particles.mjs";
+import { EXPLAIN as UI } from "./analyze/ui.mjs";
+import { EXPLAIN as FONTS } from "./analyze/fonts.mjs";
+import { EXPLAIN as APP } from "./analyze/app.mjs";
+import { EXPLAIN as ANIMATION } from "./analyze/animation.mjs";
+import { EXPLAIN as DISPLAY } from "./analyze/display.mjs";
 export const EXPLAIN = {
   workflow: {
     title: "The loop: audit, baseline, fix, measure, keep or undo",
@@ -118,6 +126,7 @@ export const EXPLAIN = {
 
 // The rule families keep their topics next to their rules.
 Object.assign(EXPLAIN, AUDIO, MATERIALS, ENVIRONMENT, CANVAS, PHYSICS, LOADTIME, TARGETS, RUNTIME, EXPORT);
+Object.assign(EXPLAIN, HOTPATH, BODIES, PARTICLES, UI, FONTS, APP, ANIMATION, DISPLAY);
 
 /**
  * The topic name for a topic or a finding id, or null: the one lookup behind optimizer_explain and the explain

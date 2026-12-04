@@ -18,10 +18,21 @@ import { analyze as analyzeLoadTime } from "./analyze/loadtime.mjs";
 import { analyze as analyzeTargets, exportsDesktop } from "./analyze/targets.mjs";
 import { analyze as analyzeExport } from "./analyze/export.mjs";
 import { analyze as analyzeRuntime } from "./analyze/runtime.mjs";
+import { analyze as analyzeHotPath } from "./analyze/hotpath.mjs";
+import { analyze as analyzeBodies } from "./analyze/bodies.mjs";
+import { analyze as analyzeParticles } from "./analyze/particles.mjs";
+import { analyze as analyzeUi } from "./analyze/ui.mjs";
+import { analyze as analyzeFonts } from "./analyze/fonts.mjs";
+import { analyze as analyzeApp } from "./analyze/app.mjs";
+import { analyze as analyzeAnimation } from "./analyze/animation.mjs";
+import { analyze as analyzeDisplay } from "./analyze/display.mjs";
 import { runBound } from "./bench.mjs";
 
 /** Rule families that see the whole project: each gets (project, ctx) and returns findings. */
 const FAMILIES = [analyzeAudio, analyzeMaterials, analyzeEnvironment, analyzeCanvas, analyzePhysics, analyzeLoadTime, analyzeTargets, analyzeRuntime, analyzeExport];
+// More families, each in its own module: per-frame script rules, bodies, particles, UI, fonts, app settings,
+// imported animations and 2D texture display sizes.
+FAMILIES.push(analyzeHotPath, analyzeBodies, analyzeParticles, analyzeUi, analyzeFonts, analyzeApp, analyzeAnimation, analyzeDisplay);
 export { TARGETS } from "./config.mjs";
 
 const SEVERITY = { high: 0, medium: 1, low: 2, info: 3 };
@@ -129,6 +140,7 @@ function score(c) {
 }
 
 const ORDER = ["install", "policy", "settings", "physics", "export", "textures", "audio", "lods", "lights", "ranges", "instancing", "partition", "origin"];
+ORDER.splice(ORDER.indexOf("lods") + 1, 0, "animation");
 const STEP = {
   install: { title: "Install the runtime kit (quality tiers, governor, streamer, spawn queue, prewarm, probe)", risk: "safe" },
   policy: { title: "Culling rules for nodes that scripts create at run time (GOWorldPolicy)", risk: "visual-safe" },
@@ -144,6 +156,7 @@ const STEP = {
   instancing: { title: "Merge repeated meshes into one MultiMesh per world cell (a trade: far fewer nodes, coarser culling; keep it only if the benchmark agrees)", risk: "structural, measure" },
   partition: { title: "Partition the world scene into streamed chunks", risk: "structural" },
 };
+STEP.animation = { title: "Turn the animation optimizer back on for imported models, then re-import", risk: "reimport" };
 
 // How much a step can change: a merged finding whose own fix arguments do more than the plain fix (paraboloid,
 // size_limit) raises the step's risk to its own. "reimport" and "measure" say what to do after, and stay.

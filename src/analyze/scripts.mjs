@@ -349,3 +349,6 @@ export function analyzeScripts(project, { maxFiles = 4000 } = {}) {
   if (processScripts >= 200) out.push({ id: "script/many-process-callbacks", severity: "low", category: "scripts", title: `${processScripts} scripts have per-frame callbacks`, detail: "Every instance of each is called every frame, visible or not. Turn processing off for far or hidden objects (set_process(false) from a VisibleOnScreenNotifier3D, or process_mode on a streamed chunk), or move the loop into one manager that updates many objects.", metric: { scripts: processScripts }, fix: null, risk: "code" });
   return { findings: out, scripts: files.length, processScripts };
 }
+
+// The per-frame reading above, for the rule modules next to this one (hotpath.mjs).
+export { annotate, reachable };
