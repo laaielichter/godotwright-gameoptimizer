@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.3
 
 - Thanks to @kamalkarthikshreya for the `unused --limit` check (#43, #52) and to @ocakciomursel-pixel for the fix in #45.
 
