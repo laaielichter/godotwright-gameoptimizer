@@ -170,7 +170,7 @@ machine (a live run stores them), so the same loop runs without Godot, in a cont
 samples as an artifact. Over MCP the new prompt `prove-fixes` walks an agent through it. The whole guide, with the
 statistics and the verdicts: [docs/experiments.md](docs/experiments.md).
 
-0.4.0 brought `size` (what the build weighs, from the project or a `.pck`, with size budgets), 24 audit rules, JUnit
+0.4.0 brought `size` (what the build weighs, from the project or a `.pck`, with size budgets), 29 audit rules, JUnit
 XML, GitHub annotations and a job summary from `check`, `history --trend` and the `regression_percent_max` budget,
 `plan`, `doctor`, `report --format html`, the `animation` fix and `fix textures --fit-display`. 0.3.0 brought the
 verdict on what bounds each frame, budgets and SARIF in `check`, the `export`, `physics` and `origin` fixes,
