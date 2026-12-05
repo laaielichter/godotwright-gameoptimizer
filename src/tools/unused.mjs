@@ -116,7 +116,7 @@ export const TOOLS = [
       properties: {
         project: { type: "string", description: "Folder of the Godot project (the one with project.godot), or any path inside it. Default: the current folder." },
         folder: { type: "string", description: "Only list unused files under this folder (res:// or project-relative)." },
-        limit: { type: "number", description: "How many files to list in total, largest folders first (default 100). Totals always count every file." },
+        limit: { type: "integer", minimum: 1, description: "How many files to list in total, largest folders first (default 100). Totals always count every file." },
         exclude_filter: { type: "boolean", description: "Also return an exclude_filter value for export_presets.cfg that leaves these files out of the export." },
       },
     },
