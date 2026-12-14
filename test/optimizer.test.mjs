@@ -699,3 +699,40 @@ test("audit rejects a value outside an option's enum, on the CLI and over MCP (#
     d.cleanup();
   }
 });
+
+test("explain: an unknown topic is an error line, a suggestion and exit 1 (#4)", async () => {
+  const run = async (...args) => {
+    let out = "";
+    let err = "";
+    const origOut = process.stdout.write.bind(process.stdout);
+    const origErr = process.stderr.write.bind(process.stderr);
+    process.stdout.write = (c) => { out += String(c); return true; };
+    process.stderr.write = (c) => { err += String(c); return true; };
+    let code;
+    try {
+      code = await cliMain(["explain", ...args]);
+    } finally {
+      process.stdout.write = origOut;
+      process.stderr.write = origErr;
+    }
+    return { code, out, err };
+  };
+
+  const typo = await run("shadow");
+  assert.equal(typo.code, 1);
+  assert.equal(typo.out, "");
+  assert.match(typo.err, /^error: No explain topic "shadow"\. Did you mean shadows\?/);
+  assert.match(typo.err, /^Topics: /m);
+
+  const far = await run("zzzzzz");
+  assert.equal(far.code, 1);
+  assert.doesNotMatch(far.err, /Did you mean/);
+
+  const ok = await run("shadows");
+  assert.equal(ok.code, 0);
+  assert.match(ok.out, /Check: /);
+
+  const json = await run("shadow", "--json");
+  assert.equal(json.code, 0);
+  assert.equal(JSON.parse(json.out).found, false);
+});
