@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "id": "PORT-002",
+  "owner": "Engine & Performance",
+  "classification": "public-safe",
+  "lesson": "Test candidate rendering in both target backends, under normal loading and a simulated asset-load failure. Retain the last valid visible layer until the replacement is ready; after candidate checks, run the full regression suite.",
+  "target_matrix": [
+    "WebGPU normal",
+    "WebGPU simulated load failure",
+    "WebGL2 normal",
+    "WebGL2 simulated load failure"
+  ],
+  "godot_translation": "For native Godot, select actual supported rendering methods on the target hardware; do not label Forward+ as WebGPU or equate headless visibility with GPU pixels.",
+  "fixture": "test/streamer-fallback.test.mjs",
+  "evidence": {
+    "headless": "pending CI",
+    "gpu": "not measured",
+    "browser_matrix": "not measured",
+    "frame_time": "not measured",
+    "full_regression": "pending CI"
+  },
+  "acceptance": [
+    "Normal: detail becomes visible before the coarse stand-in is discarded.",
+    "Fault: the actual load fails, the same coarse stand-in remains visible, and unrelated content is unaffected.",
+    "A renderer or GPU claim requires observed output from the actual backend, not a headless scene-tree flag.",
+    "Performance claims require comparable baseline and candidate measurements, including tail frame times."
+  ],
+  "limitations": "This is a transferable research requirement, not evidence that the optimizer has passed it or improved FPS. The synthetic Godot fixture covers only scene-tree-level behavior."
+}
