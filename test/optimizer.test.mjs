@@ -515,6 +515,30 @@ test("census findings: a world built from code", async () => {
   assert.equal(loud[0].severity, "high");
 });
 
+test("census findings: a second sun and dense shadow casters", async () => {
+  const { analyzeCensus } = await import("../src/census.mjs");
+  const sun = (path, over = {}) => ({ path, shadow: true, energy: 1, cascades: 4, max_distance: 500, made_by: "res://world.gd", ...over });
+  const caster = { mesh: "res://cab.res", count: 1, triangles_each: 6_000_000, triangles: 6_000_000, made_by: "res://cab.gd", example: "/root/Cab" };
+  const run = (geometry, lights) => analyzeCensus({ nodes: 500, processing: 1, physics_processing: 0, geometry, lights });
+  const heavy = { heavy_shadow_casters: 1, heavy_shadow_triangles: 6_000_000, largest_shadow_casters: [caster] };
+
+  const both = run(heavy, { shadowed: 2, suns: [sun("/root/Sun"), sun("/root/Hills/HillSun", { cascades: 1, made_by: "res://hills.gd" })] });
+  const suns = both.find((f) => f.id === "live/several-shadowed-suns");
+  assert.equal(suns.metric.shadowed_suns, 2);
+  assert.equal(suns.evidence[1].made_by, "res://hills.gd");
+  const dense = both.find((f) => f.id === "live/heavy-shadow-casters");
+  assert.equal(dense.severity, "high");
+  assert.equal(dense.metric.sun_cascades, 5);
+  assert.match(dense.gain, /30\.0M/);
+  assert.equal(dense.evidence[0].node, "/root/Cab");
+
+  assert.deepEqual(run({}, { shadowed: 1, suns: [sun("/root/Sun"), sun("/root/Fill", { shadow: false })] }), [], "a fill light without shadows is fine");
+  assert.deepEqual(run(heavy, { shadowed: 0, suns: [sun("/root/Sun", { shadow: false })] }), [], "no shadowed light, no shadow pass");
+  assert.deepEqual(run({ ...heavy, heavy_shadow_triangles: 400_000 }, { shadowed: 1, suns: [sun("/root/Sun")] }), [], "a few hundred thousand triangles are no problem");
+  // A report of an older census has none of these fields.
+  assert.deepEqual(run({}, { shadowed: 3 }), []);
+});
+
 test("policy fix: file, settings, autoload; undo takes it back", () => {
   const d = demo({ procedural: true });
   try {

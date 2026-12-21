@@ -71,8 +71,8 @@ export const EXPLAIN = {
   },
   shadows: {
     title: "Shadows and lights",
-    findings: ["world/lights-without-distance-fade", "world/many-cube-shadow-omnis", "world/several-shadowed-suns", "world/sun-shadow-distance", "settings/shadow-atlas-size"],
-    text: "A shadowed omni light renders the scene 6 times (cube) or 2 times (dual paraboloid); a sun renders it once per cascade. Any moving object in a light's range re-renders that shadow map. Distance fade switches a light, and earlier its shadow, off beyond a distance: the lights fix sets it from each light's range. Tiny objects are taken out of the shadow passes by the ranges fix. Tiers change atlas sizes and filter quality at run time.",
+    findings: ["world/lights-without-distance-fade", "world/many-cube-shadow-omnis", "world/several-shadowed-suns", "live/several-shadowed-suns", "live/heavy-shadow-casters", "world/sun-shadow-distance", "settings/shadow-atlas-size"],
+    text: "A shadowed omni light renders the scene 6 times (cube) or 2 times (dual paraboloid); a sun renders it once per cascade. Any moving object in a light's range re-renders that shadow map. Distance fade switches a light, and earlier its shadow, off beyond a distance: the lights fix sets it from each light's range. Tiny objects are taken out of the shadow passes by the ranges fix. A dense mesh without LODs is drawn in full in every cascade: give it LODs, or a simplified copy with cast_shadow = Shadows Only and turn the shadow of the detailed one off. Match the cull mode of the copy to the original, or walls seen from inside start to block light. Tiers change atlas sizes and filter quality at run time.",
     check: "optimizer_compare: draw calls at the stations in towns drop; the pictures stay the same within the fade distance.",
   },
   geometry: {

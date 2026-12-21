@@ -236,6 +236,59 @@ test("census: imported VRAM-compressed textures are not reported as uncompressed
   }
 });
 
+test("census: a second sun and a dense mesh without LODs in the shadow passes (headless)", { skip, timeout: 300_000 }, async () => {
+  const d = demo({ trees: 4, rocks: 4, houses: 1, lamps: 0, fences: 0, extent: 60, textureSize: 64 });
+  try {
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(join(d.dir, "dense.gd"), `extends Node3D
+func dense(lods: bool) -> ArrayMesh:
+	var sphere := SphereMesh.new()
+	sphere.radial_segments = 1024
+	sphere.rings = 511
+	var arrays := sphere.get_mesh_arrays()
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {1.0: PackedInt32Array([0, 1, 2])} if lods else {})
+	return mesh
+func add(node_name: String, mesh: Mesh, casts: int, shown: bool) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.name = node_name
+	node.mesh = mesh
+	node.cast_shadow = casts
+	node.visible = shown
+	add_child(node)
+	return node
+func _ready() -> void:
+	for index: int in 3:
+		var light := DirectionalLight3D.new()
+		light.name = "Sun%d" % index
+		light.shadow_enabled = index < 2
+		light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if index == 1 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		add_child(light)
+	add("Heavy", dense(false), 1, true)
+	add("WithLods", dense(true), 1, true)
+	add("NoShadow", dense(false), 0, true)
+	add("Hidden", dense(false), 1, false)
+	add_child(Camera3D.new())
+	add("FarTile", dense(false), 1, true).position.x = 5000.0
+	var near_only := add("NearLevel", dense(false), 1, true)
+	near_only.position.x = 90.0
+	near_only.visibility_range_end = 40.0
+`);
+    writeFileSync(join(d.dir, "dense.tscn"), '[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="res://dense.gd" id="1"]\n[node name="Dense" type="Node3D"]\nscript = ExtResource("1")\n');
+    const r = await census({ project: d.dir, headless: true, seconds: 0, frames: 5, godot, scene: "dense.tscn" });
+    assert.deepEqual(r.errors, []);
+    const g = r.report.geometry;
+    assert.equal(g.heavy_shadow_casters, 1, JSON.stringify(g.largest_shadow_casters));
+    assert.match(g.largest_shadow_casters[0].example, /Heavy$/);
+    assert.ok(g.heavy_shadow_triangles > 1_000_000, String(g.heavy_shadow_triangles));
+    assert.deepEqual(r.report.lights.suns.map((s) => [s.shadow, s.cascades]).sort(), [[false, 4], [true, 1], [true, 4]]);
+    const ids = r.findings.map((f) => f.id);
+    assert.ok(ids.includes("live/several-shadowed-suns") && ids.includes("live/heavy-shadow-casters"), ids.join(" "));
+  } finally {
+    d.cleanup();
+  }
+});
+
 test("census of a world built from code, and the policy at work (headless)", { skip, timeout: 300_000 }, async () => {
   const d = demo({ procedural: true, trees: 400, rocks: 300, lamps: 20, extent: 600, textureSize: 64 });
   try {
