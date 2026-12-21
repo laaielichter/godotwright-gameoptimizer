@@ -54,6 +54,10 @@ built the nodes (`made_by`). Many nodes made in one frame are a hitch by themsel
   player sees first. `optimizer_explain {topic: "shader-stutter"}` lists what Godot's own precompilation does not
   cover. For the exported game: `optimizer_fix {fix: "export"}`, then export again from an editor that runs the
   preset's renderer.
+- Single frames of about 100 ms at random moments, without compiles and without a script to blame: look at the size of
+  `user://vulkan/pipelines.*.cache` and when it was last written. When it is hundreds of MB and the write time matches
+  the hitch, Godot is saving its pipeline cache. Set `rendering/rendering_device/pipeline_cache/save_chunk_size_mb` to
+  4096 with `ProjectSettings.set_setting()` when the loading screen closes, and back to 3 when the next one opens.
 - A hitch at the moment a part of the world arrives: stream it. `optimizer_fix {fix: "install"}`, then
   `optimizer_fix {fix: "partition", dry_run: true}` and without `dry_run` after a git commit. GOStreamer loads
   chunks on a thread and attaches their nodes within `frame_budget_ms` per frame. Raise `load_radius` when chunks
