@@ -146,6 +146,18 @@ static func world_radius(node: GeometryInstance3D) -> float:
 	return node.get_aabb().size.length() * 0.5 * maxf(scale.x, maxf(scale.y, scale.z))
 
 
+## True when a surface of the mesh has LODs, so distance and shadow passes can draw fewer triangles. This reads the
+## mesh back from the RenderingServer: ask it for dense meshes only.
+static func mesh_has_lods(mesh: Mesh) -> bool:
+	if not (mesh is ArrayMesh):
+		return false
+	for surface: int in mesh.get_surface_count():
+		var data: Dictionary = RenderingServer.mesh_get_surface(mesh.get_rid(), surface)
+		if not (data.get("lods", []) as Array).is_empty():
+			return true
+	return false
+
+
 ## The Image.Format the GPU holds a texture in; -1 when it cannot be told. Texture2D.get_format() is bound since
 ## Godot 4.7 (ImageTexture had it before), but only ImageTexture and the compressed textures answer it: the rest
 ## (ViewportTexture, NoiseTexture2D, GradientTexture2D ...) say Image.FORMAT_MAX, which is no format, and are asked
@@ -325,6 +337,10 @@ func _census(waited: float) -> Dictionary:
 	var trimesh_faces := 0
 	var shadow_lights := 0
 	var no_fade_lights := 0
+	var suns: Array = []
+	var dense_casters: Array = []
+	var heavy_casters := {}
+	var lod_cache := {}
 	var lo := Vector3(INF, INF, INF)
 	var hi := Vector3(-INF, -INF, -INF)
 	var camera := root.get_camera_3d()
@@ -402,6 +418,17 @@ func _census(waited: float) -> Dictionary:
 				small_no_range_tris += tri_count
 			if radius > 0.0 and radius < 0.35 and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
 				tiny_casters += 1
+			# Dense meshes without LODs go through every shadow pass with all their triangles. One that its visibility
+			# range hides from here (a far tile of a hand-made LOD chain) is not drawn at all.
+			if tri_count >= 50000 and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and mi.is_visible_in_tree():
+				var center := mi.global_transform * mi.get_aabb().get_center()
+				var away := camera.global_position.distance_to(center) if camera != null else 0.0
+				var in_range := camera == null or (away >= mi.visibility_range_begin and (mi.visibility_range_end <= 0.0 or away <= mi.visibility_range_end))
+				if in_range:
+					if not lod_cache.has(mesh_id):
+						lod_cache[mesh_id] = mesh_has_lods(mesh)
+					if not lod_cache[mesh_id]:
+						dense_casters.append([mesh_id, tri_count, away - radius, _res_name(mesh), creator, str(mi.get_path())])
 			var key := "%d|%d" % [mesh_id, material.get_instance_id() if material != null else 0]
 			if not groups.has(key):
 				groups[key] = {
@@ -427,6 +454,10 @@ func _census(waited: float) -> Dictionary:
 			_bump(light_types, light.get_class())
 			if light.shadow_enabled:
 				shadow_lights += 1
+			if light is DirectionalLight3D:
+				var sun := light as DirectionalLight3D
+				if suns.size() < 8 and sun.is_visible_in_tree():
+					suns.append({"path": str(sun.get_path()), "shadow": sun.shadow_enabled, "energy": snappedf(sun.light_energy, 0.01), "cascades": [1, 2, 4][sun.directional_shadow_mode], "max_distance": sun.directional_shadow_max_distance, "made_by": creator})
 			if not (light is DirectionalLight3D) and not light.distance_fade_enabled:
 				no_fade_lights += 1
 			if lights.size() < 40 and not (light is DirectionalLight3D):
@@ -509,6 +540,22 @@ func _census(waited: float) -> Dictionary:
 	var scripts: Array = by_script.values()
 	scripts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["processing"]) + int(a["physics_processing"]) > int(b["processing"]) + int(b["physics_processing"]))
 	scripts.resize(mini(40, scripts.size()))
+	# Beyond the farthest shadow distance of the suns nothing is drawn into their cascades.
+	var shadow_reach := 0.0
+	for sun: Dictionary in suns:
+		if sun["shadow"]:
+			shadow_reach = maxf(shadow_reach, float(sun["max_distance"]))
+	for dense: Array in dense_casters:
+		if shadow_reach > 0.0 and float(dense[2]) > shadow_reach:
+			continue
+		if not heavy_casters.has(dense[0]):
+			heavy_casters[dense[0]] = {"mesh": dense[3], "count": 0, "triangles_each": dense[1], "triangles": 0, "made_by": dense[4], "example": dense[5]}
+		var row: Dictionary = heavy_casters[dense[0]]
+		row["count"] = int(row["count"]) + 1
+		row["triangles"] = int(row["triangles"]) + int(dense[1])
+	var heavy_triangles := 0
+	for caster: Dictionary in heavy_casters.values():
+		heavy_triangles += int(caster["triangles"])
 	var has_extent := lo.x != INF
 	return {
 		"version": 1,
@@ -531,10 +578,11 @@ func _census(waited: float) -> Dictionary:
 			"mesh_instances": mesh_instances, "triangles": triangles, "unique_meshes": mesh_users.size(), "meshes_used_once": meshes_once,
 			"unique_materials": material_users.size(), "materials_used_once": materials_once, "with_range": with_range,
 			"small_without_range": small_no_range, "small_without_range_triangles": small_no_range_tris, "tiny_shadow_casters": tiny_casters,
+			"heavy_shadow_casters": heavy_casters.size(), "heavy_shadow_triangles": heavy_triangles, "largest_shadow_casters": _top(heavy_casters, 12, "triangles"),
 			"multimeshes": multimeshes.size(), "multimesh_instances": mm_instances,
 			"groups": _top(groups, 40, "weight"), "largest_multimeshes": multimeshes,
 		},
-		"lights": {"types": light_types, "shadowed": shadow_lights, "positional_without_fade": no_fade_lights, "examples": lights},
+		"lights": {"types": light_types, "shadowed": shadow_lights, "positional_without_fade": no_fade_lights, "examples": lights, "suns": suns},
 		"physics": {"bodies": bodies, "shapes": shapes, "trimesh_faces": trimesh_faces},
 		"textures": {
 			"count": texture_count, "mb": snappedf(float(texture_bytes) / 1048576.0, 0.1), "uncompressed_large": uncompressed_count,

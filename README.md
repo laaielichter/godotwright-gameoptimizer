@@ -344,7 +344,8 @@ input schemas.
   reference.
 - **The running game** (`census`): the same world rules on the live tree, plus a mesh or a material per object,
   uncompressed and run-time textures, nodes that process every frame, tree size, SubViewports that always update,
-  canvas item counts, trimesh faces, distance from the origin. Every row names the script that built the nodes.
+  canvas item counts, trimesh faces, distance from the origin, more than one sun with shadows, dense meshes without
+  LODs in the shadow passes. Every row names the script that built the nodes.
 - **Scripts**: whole-tree searches from the root, time tests that stay true for a window of frames, label text
   set every frame, textures made from images at run time, node lookups and `load()` on per-frame paths, a
   `MeshInstance3D` or a material per object in a loop, `instantiate()` in loops, collision built from meshes in
@@ -604,6 +605,10 @@ ground and in the leaves. On a GPU, measure again and keep what wins there.
 - These need Godot 4.3+: `bench`, `census`, `import`, a live `experiment` and the measured budgets of `check`. The shader baker bakes
   when you export, from an editor that runs the preset's renderer (Direct3D 12 needs a Windows editor, Metal a
   macOS one). GOOrigin moves the world, not the positions your scripts keep: those follow `origin_shifted`.
+- On a CPU with unequal core groups (two chiplets of which one has the extra cache, or fast and efficient cores) the
+  frame times depend on where the system puts the game. Start both runs the way your players start the game, or pin
+  them to the same cores (`start "" /affinity FFFF game.exe` on Windows). One game went from 61 to 78 fps on the same
+  build by that alone.
 - Without a GPU, frame times come from a software renderer and only compare with each other; `bench` then says the
   bound is `unknown (software renderer)`, and headless runs say `unknown (headless)`. Trust draw calls, nodes and
   memory there.

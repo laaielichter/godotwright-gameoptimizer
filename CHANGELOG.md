@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `census` reports `live/several-shadowed-suns`: more than one directional light with shadows in the running game, with
+  the script that made each. Worlds built from code hide this from the scene rules; a module that does not find the
+  game's sun easily adds its own.
+- `census` reports `live/heavy-shadow-casters`: dense meshes without LODs that go through every shadow cascade with all
+  their triangles, such as a cockpit around the camera. The finding explains the simplified shadow-only copy.
+- README: how the CPU core group a game runs on changes a benchmark, and how to keep two runs comparable.
+
 ## 0.5.3
 
 - Thanks to @kamalkarthikshreya for the `unused --limit` check (#43, #52) and to @ocakciomursel-pixel for the fix in #45.
