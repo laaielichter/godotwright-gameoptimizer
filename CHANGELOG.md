@@ -7,6 +7,8 @@
   game's sun easily adds its own.
 - `census` reports `live/heavy-shadow-casters`: dense meshes without LODs that go through every shadow cascade with all
   their triangles, such as a cockpit around the camera. The finding explains the simplified shadow-only copy.
+- `explain shader-stutter` and the `stutter` skill cover hitches from Godot saving its pipeline cache during play: how
+  to recognise them and how to keep the save behind the loading screen.
 - README: how the CPU core group a game runs on changes a benchmark, and how to keep two runs comparable.
 
 ## 0.5.3
