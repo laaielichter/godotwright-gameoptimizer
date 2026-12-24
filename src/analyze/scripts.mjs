@@ -79,6 +79,10 @@ const SPACE_STATE = /\bdirect_space_state\b|\bget_direct_space_state\(|\bget_spa
 const THROTTLE = /[<>%]|just_pressed|just_released|dirty|changed|pending|request/;
 // `if not Engine.is_editor_hint(): return`: in the game the function stops here, so the rest runs in the editor only.
 const NOT_EDITOR = /^\s*(?:not\s+|!\s*)Engine\.is_editor_hint\(\)\s*$/;
+// Tests of a lookup or a step that runs once, or on a key press: `if sun == null:`, `if not found:`, and the early
+// returns `if found: return` and `if sun != null: return` that skip the rest once it has run.
+const ONCE = /^\s*(?:(?:not\s+|!\s*)[\w.]+|[\w.]+\s*==\s*null|(?:not\s+|!\s*)is_instance_valid\([^()]*\))\s*(?:(?:and|or)\b.*)?$|just_(?:pressed|released)\b/;
+const DONE = /^\s*(?:[\w.]+(?:\s*!=\s*null)?|is_instance_valid\([^()]*\))\s*$/;
 // The first word of a block header that annotate() follows over continuation lines.
 const BLOCK_KEYWORD = /^(if|elif|else|match|for|while)\b/;
 // Scopes of code that runs every frame: editor-only code there is not the game's frame.
@@ -110,12 +114,14 @@ const calls = (a) => a.loops.reduce((n, b) => n * b, 1);
  * Per line of a function: `free`, the code that runs on every call (empty under an if, elif, else, match or lambda,
  * or after a throttling early return); `depth`, how many blocks (if, elif, else, match and its branches, for, while,
  * a lambda) the line is inside, 0 at the top level of the function whatever its indentation; `loops`, the bounds of
- * the enclosing loops; `editor`, inside `if Engine.is_editor_hint()`; `thread`, inside a lambda handed to a thread.
+ * the enclosing loops; `editor`, inside `if Engine.is_editor_hint()`; `thread`, inside a lambda handed to a thread;
+ * `once`, under a test that lets the line run only until it has done its work, or on a key press.
  */
 function annotate(fn) {
   const out = [];
   const stack = []; // open blocks: {indent, kind, cond, bound}
   let throttled = false;
+  let done = false; // after `if found: return` at the top level of the function
   let editorOnly = false; // after `if not Engine.is_editor_hint(): return` at the top of the function
   // An if, elif, else, match, for or while header that goes on over more lines (inside brackets, after a
   // backslash): the indent of its first line and its code so far, until the line that ends it with a colon.
@@ -138,14 +144,16 @@ function annotate(fn) {
     const at = now.search(/\bfunc\b/);
     const later = at >= 0 && lambdaRuns(now.slice(0, at), fn) === "later";
     if (later) now = now.slice(0, at);
-    out.push({ free, now, depth: stack.length, loops: stack.filter((b) => b.kind === "loop").map((b) => b.bound), editor: editorOnly || editorIf || stack.some((b) => b.kind === "editor"), thread: stack.some((b) => b.kind === "thread") });
+    out.push({ free, now, depth: stack.length, loops: stack.filter((b) => b.kind === "loop").map((b) => b.bound), editor: editorOnly || editorIf || stack.some((b) => b.kind === "editor"), thread: stack.some((b) => b.kind === "thread"), once: done || stack.some((b) => b.kw === "if" && ONCE.test(b.cond)) || (colon >= 0 && ONCE.test(code.slice(2, colon))) });
     const cond = colon >= 0 ? code.slice(2, colon) : "";
     const returns = colon >= 0 && /^return\b/.test(code.slice(colon + 1).trim());
     if (returns && THROTTLE.test(cond)) throttled = true;
     if (returns && stack.length === 0 && NOT_EDITOR.test(cond)) editorOnly = true;
+    if (returns && stack.length === 0 && DONE.test(cond)) done = true;
     const inner = stack[stack.length - 1];
     if (/^return\b/.test(code) && inner?.kind === "cond" && THROTTLE.test(inner.cond)) throttled = true;
     if (/^return\b/.test(code) && stack.length === 1 && inner.kind === "cond" && inner.kw === "if" && NOT_EDITOR.test(inner.cond)) editorOnly = true;
+    if (/^return\b/.test(code) && stack.length === 1 && inner.kind === "cond" && inner.kw === "if" && DONE.test(inner.cond)) done = true;
     if (!code.endsWith(":")) continue;
     // A header over several lines (`if (a\n\t\t\tand b):`) opens its block at the indent of its first line, as the
     // kind of block that line starts, so its body is inside it whatever the continuation's indent.
@@ -189,6 +197,22 @@ export function frameRoots(scan) {
     if (scan.funcs.some((f) => perFrame.has(f.name) && f.lines.some((l) => REDRAW_SELF.test(l.code)))) frame.add("_draw");
   }
   return { frame, physics };
+}
+
+const ROOT_SEARCH = /\b(root|get_root\(\)|current_scene)\.find_(child|children)\(/;
+
+/**
+ * True when line i of a function searches the tree from the root and the function throws the result away: it goes into
+ * a local variable, a loop or the return value, and no line stores it in a member, a container or metadata. Such a
+ * search runs again at every call, also when a timer calls it only now and then.
+ */
+function forgetsSearch(fn, i) {
+  const code = fn.lines[i].code.trim();
+  if (/^(?:return|for)\b/.test(code)) return true;
+  const name = /^var\s+([A-Za-z_]\w*)/.exec(code)?.[1];
+  if (!name) return false;
+  const stores = new RegExp(`^(?!var\\b)[\\w.]+(?:\\[.*\\])?\\s*=(?!=).*\\b${name}\\b|\\b(?:append|push_back|set_meta|set)\\(.*\\b${name}\\b`);
+  return !fn.lines.some((l) => stores.test(l.code.replace(/^\s*(?:if|elif|else)\b.*?:\s*(?=\S)/, "").trim()));
 }
 
 /** Functions reachable from `start` through calls in this file; `part(fn, i)` is the code of line i that counts. */
@@ -348,6 +372,7 @@ export function analyzeScripts(project, { maxFiles = MAX_SCRIPTS } = {}) {
     // Calls from editor-only lines do not make a function part of the game's frame.
     const hot = reachable(scan, roots, (fn, i) => (ann.get(fn)[i].editor ? "" : ann.get(fn)[i].now));
     const frame = reachable(scan, roots, (fn, i) => (ann.get(fn)[i].editor ? "" : ann.get(fn)[i].free));
+    const again = reachable(scan, roots, (fn, i) => (ann.get(fn)[i].editor || ann.get(fn)[i].once ? "" : ann.get(fn)[i].now));
     const threadFns = reachable(scan, threadNames, (fn, i) => fn.lines[i].code);
     const instance = new Map(RULES.filter((r) => r.instance).map((r) => [r.id, instanceCalls(code, r.instance)]));
     const testScript = TEST_SCRIPT.test(text);
@@ -361,7 +386,10 @@ export function analyzeScripts(project, { maxFiles = MAX_SCRIPTS } = {}) {
       const isHot = hot.has(fn.name);
       for (const [i, l] of fn.lines.entries()) {
         const s = { isHot, frame: frame.has(fn.name), a: ann.get(fn)[i], threadFns, mainLoop };
-        if (/\b(root|get_root\(\)|current_scene)\.find_(child|children)\(/.test(l.code)) rootSearch.push({ file: f, line: l.n, func: fn.name, code: l.raw.trim().slice(0, 140), ...(isHot ? { per_frame: true } : {}) });
+        if (ROOT_SEARCH.test(l.code)) {
+          const repeats = again.has(fn.name) && !testScript && !s.a.editor && !s.a.once && ROOT_SEARCH.test(s.a.now) && forgetsSearch(fn, i);
+          rootSearch.push({ file: f, line: l.n, func: fn.name, code: l.raw.trim().slice(0, 140), ...(isHot ? { per_frame: true } : {}), ...(repeats ? { repeats: true } : {}) });
+        }
         if (/\bImageTexture\.create_from_image\(/.test(l.code)) runtimeTextures.push({ file: f, line: l.n, func: fn.name });
         for (const r of RULES) {
           if (r.scope === "hot" && !isHot) continue;
@@ -419,10 +447,13 @@ export function analyzeScripts(project, { maxFiles = MAX_SCRIPTS } = {}) {
     const fileCount = new Set(list.map((h) => h.file)).size;
     out.push({ id: r.id, severity: r.severity, category: r.category, title: `${r.title} (${list.length} places in ${fileCount} script${fileCount === 1 ? "" : "s"})`, detail: r.detail, evidence: list.slice(0, 10), metric: { places: list.length, files: fileCount }, fix: null, risk: "code" });
   }
-  if (rootSearch.length >= 3) {
+  // One place is enough when it searches again and again; a few searches that keep what they found are fine.
+  const repeating = rootSearch.filter((h) => h.repeats).length;
+  if (rootSearch.length >= 3 || repeating) {
     const fileCount = new Set(rootSearch.map((h) => h.file)).size;
     const hot = rootSearch.filter((h) => h.per_frame).length;
-    out.push({ id: "script/whole-tree-search", severity: hot > 0 ? "high" : "medium", category: "scripts", title: `The whole tree is searched from the root (${rootSearch.length} places in ${fileCount} scripts${hot ? `, ${hot} on per-frame paths` : ""})`, detail: "find_child and find_children from the root visit every node: tens of milliseconds in a large world. The usual trap is \"look it up again if it is missing\": in a scene where the node does not exist the search repeats for ever. Share one reference (an autoload or a group with one member), and retry a failed search at most once every few seconds.", evidence: [...rootSearch.filter((h) => h.per_frame), ...rootSearch.filter((h) => !h.per_frame)].slice(0, 10), metric: { places: rootSearch.length, files: fileCount, per_frame: hot }, fix: null, risk: "code" });
+    const order = (h) => (h.repeats ? 0 : h.per_frame ? 1 : 2);
+    out.push({ id: "script/whole-tree-search", severity: hot > 0 ? "high" : "medium", category: "scripts", title: `The whole tree is searched from the root (${rootSearch.length} place${rootSearch.length === 1 ? "" : "s"} in ${fileCount} script${fileCount === 1 ? "" : "s"}${hot ? `, ${hot} on per-frame paths` : ""})`, detail: "find_child and find_children from the root visit every node: tens of milliseconds in a large world. A timer does not fix that: a search every half second is a hitch every half second, while the average frame rate hardly shows it. Places marked `repeats` throw the result away and search again at every call. The other trap is \"look it up again if it is missing\": in a scene where the node does not exist the search repeats for ever. Search once and keep the node, share one reference (an autoload or a group with one member), and look again only when the node is gone, with a pause between tries.", evidence: [...rootSearch].sort((a, b) => order(a) - order(b)).slice(0, 10), metric: { places: rootSearch.length, files: fileCount, per_frame: hot, repeating }, fix: null, risk: "code" });
   }
   if (runtimeTextures.length >= 5) {
     const fileCount = new Set(runtimeTextures.map((h) => h.file)).size;

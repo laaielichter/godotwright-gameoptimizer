@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `audit`: `script/whole-tree-search` now also reports one or two places, when the search runs again and again and its
+  result is thrown away, such as a helper that looks for the sun twice per second. Behind a timer that is still a
+  hitch at every run. Such places are marked `repeats` in the evidence.
 - `census` reports `live/several-shadowed-suns`: more than one directional light with shadows in the running game, with
   the script that made each. Worlds built from code hide this from the scene rules; a module that does not find the
   game's sun easily adds its own.

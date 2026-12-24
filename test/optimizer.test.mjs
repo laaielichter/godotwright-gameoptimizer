@@ -555,6 +555,38 @@ test("policy fix: file, settings, autoload; undo takes it back", () => {
   }
 });
 
+test("whole-tree search: one place that searches on a timer is enough, a kept result is quiet", () => {
+  const find = (body) => {
+    const d = demo({ procedural: true });
+    try {
+      writeFileSync(join(d.dir, "world/dusk.gd"), `extends Node\nvar wait := 0.0\nvar sun: Node\nvar done := false\n\n${body}`);
+      return call("optimizer_audit", { project: d.dir, detail: "full" }).findings.find((f) => f.id === "script/whole-tree-search");
+    } finally {
+      d.cleanup();
+    }
+  };
+  const timer = (call) => `func _process(delta: float) -> void:\n\twait -= delta\n\tif wait <= 0.0:\n\t\twait = 0.5\n\t\t${call}\n\n`;
+  const search = `get_tree().root.find_children("*", "DirectionalLight3D", true, false)`;
+  // A helper that a timer calls twice per second and that forgets what it found.
+  const f = find(timer("show(_is_dusk())") + `func _is_dusk() -> bool:\n\tvar lights := ${search}\n\treturn lights.is_empty()\n`);
+  assert.equal(f.severity, "high");
+  assert.deepEqual([f.metric.places, f.metric.repeating], [1, 1]);
+  assert.equal(f.evidence[0].repeats, true);
+  assert.ok(find(timer(`for l in ${search}: l.visible = true`)), "in the timer block itself");
+  // Found once and kept, looked up until found, behind a flag, on a key press, or not in play at all.
+  for (const [why, body] of [
+    ["kept in a member", timer("_find()") + `func _find() -> void:\n\tvar lights := ${search}\n\tif not lights.is_empty():\n\t\tsun = lights[0]\n`],
+    ["kept on one line", timer("_find()") + `func _find() -> void:\n\tvar lights := ${search}\n\tif lights.size() > 0: sun = lights[0]\n`],
+    ["only while missing", `func _process(_delta: float) -> void:\n\tif sun == null:\n\t\tfor l in ${search}:\n\t\t\tsun = l\n`],
+    ["while missing or freed", `func _process(_delta: float) -> void:\n\tif sun == null or not is_instance_valid(sun):\n\t\tfor l in ${search}:\n\t\t\tsun = l\n`],
+    ["early return when found", `func _process(_delta: float) -> void:\n\t_find()\n\nfunc _find() -> void:\n\tif done:\n\t\treturn\n\tdone = true\n\tfor l in ${search}:\n\t\tl.visible = true\n`],
+    ["a caller with a flag", `func _process(_delta: float) -> void:\n\tif not done:\n\t\tdone = true\n\t\t_setup()\n\nfunc _setup() -> void:\n\tfor l in ${search}:\n\t\tl.visible = true\n`],
+    ["on a key press", `func _process(_delta: float) -> void:\n\tif Input.is_action_just_pressed("ui_accept"):\n\t\tfor l in ${search}:\n\t\t\tl.visible = true\n`],
+    ["at the start", `func _ready() -> void:\n\tfor l in ${search}:\n\t\tl.visible = true\n`],
+  ])
+    assert.equal(find(body), undefined, why);
+});
+
 test("script rules from large code-built games", async () => {
   const d = demo({ procedural: true });
   try {
