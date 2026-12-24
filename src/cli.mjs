@@ -169,6 +169,26 @@ function text(command, r, tool) {
   return JSON.stringify(r, null, 2);
 }
 
+// The topic a mistyped one most likely meant: a prefix match first, then edit distance 2 or less, so
+// `explain shadow` says "Did you mean shadows?" instead of only listing every topic.
+export function closestTopic(typed, topics) {
+  const t = String(typed).toLowerCase();
+  if (!t) return undefined;
+  const prefix = topics.find((k) => k.startsWith(t) || t.startsWith(k));
+  if (prefix) return prefix;
+  const distance = (a, b) => {
+    let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const next = [i];
+      for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      row = next;
+    }
+    return row[b.length];
+  };
+  const best = topics.map((k) => [k, distance(t, k)]).sort((x, y) => x[1] - y[1])[0];
+  return best && best[1] <= 2 ? best[0] : undefined;
+}
+
 export async function main(argv) {
   const [command, ...rest] = argv;
   if (!command || command === "help" || command === "--help" || command === "-h") {
@@ -197,6 +217,13 @@ export async function main(argv) {
     const { args, json } = parseArgs(rest, tool, command);
     for (const req of tool.inputSchema.required ?? []) if (args[req] === undefined) throw new OptimizerError(`${command} needs <${req}>.`, HELP.split("\n").find((l) => l.trim().startsWith(command)) ?? "");
     const result = await tool.handler(applyDefaults(tool, validateArgs(tool, args)));
+    // An unknown explain topic is a usage error on the CLI: name it on stderr, suggest the nearest
+    // topic and exit 1. --json keeps the machine-readable { found: false, topics } payload.
+    if (command === "explain" && !json && result.found === false) {
+      const near = closestTopic(result.topic, result.topics);
+      process.stderr.write(`error: No explain topic "${result.topic}".${near ? ` Did you mean ${near}?` : ""}\nTopics: ${result.topics.join(", ")}\n`);
+      return 1;
+    }
     process.stdout.write((json ? JSON.stringify(result, null, 2) : text(command, result, tool)) + "\n");
     if (typeof tool.exitCode === "function") return tool.exitCode(result);
     if (command === "compare" && (result.performance === "worse" || result.comparable === false)) return 1;
