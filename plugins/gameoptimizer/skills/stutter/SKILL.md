@@ -66,6 +66,8 @@ built the nodes (`made_by`). Many nodes made in one frame are a hitch by themsel
   `load` + `instantiate` + `add_child` in one frame, and pool what is freed and made again often.
 - Script work in every frame shows as `timing.script_ms` at each station (`stations[].timing`), and `bound.text`
   says `script-bound` when scripts limit the frame. The script findings name the lines to change.
+- Moving script work to `WorkerThreadPool`: read `optimizer_explain {topic: "worker-threads"}` first. Functions that
+  several tasks enter together must avoid `match`, untyped operators and int `%` and `/` in Godot 4.8.
 - A slow start: load what the first screen does not need with `ResourceLoader.load_threaded_request()` behind the
   loading screen, poll `ResourceLoader.load_threaded_get_status()`, then `ResourceLoader.load_threaded_get()`;
   replace a `preload` of a big scene in an autoload with that.
