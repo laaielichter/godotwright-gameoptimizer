@@ -454,7 +454,7 @@ test("explain: the texts that send agents to the bench read timing.script_ms and
 
 test("explain: worker-threads names the code that is unsafe at its first run and what to write instead", () => {
   const { text, check } = EXPLAIN["worker-threads"];
-  for (const word of ["match", "%", "add_group_task", "posmod", "floori", "main thread"]) assert.ok(text.includes(word), word);
+  for (const word of ["match", "%", "add_group_task", "posmod", "floori", "node == null", "main thread"]) assert.ok(text.includes(word), word);
   assert.match(check, /address 0/);
 });
 
