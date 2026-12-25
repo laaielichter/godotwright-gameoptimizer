@@ -12,6 +12,9 @@
   their triangles, such as a cockpit around the camera. The finding explains the simplified shadow-only copy.
 - `explain shader-stutter` and the `stutter` skill cover hitches from Godot saving its pipeline cache during play: how
   to recognise them and how to keep the save behind the loading screen.
+- `explain worker-threads`: why a GDScript function that several threads run for the first time together can crash Godot
+  4.8 without a script error, which code is affected (`match`, untyped operators, `%` and `/` between ints) and how to
+  write it safely.
 - README: how the CPU core group a game runs on changes a benchmark, and how to keep two runs comparable.
 
 ## 0.5.3

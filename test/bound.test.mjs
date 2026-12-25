@@ -452,6 +452,12 @@ test("explain: the texts that send agents to the bench read timing.script_ms and
   }
 });
 
+test("explain: worker-threads names the code that is unsafe at its first run and what to write instead", () => {
+  const { text, check } = EXPLAIN["worker-threads"];
+  for (const word of ["match", "%", "add_group_task", "posmod", "floori", "main thread"]) assert.ok(text.includes(word), word);
+  assert.match(check, /address 0/);
+});
+
 test("bench and census pass the method they force as --go-renderer, for Godot 4.3's probe (it cannot see --rendering-method)", { skip: posix }, async () => {
   const { census } = await import("../src/census.mjs");
   const t = tempProject();
