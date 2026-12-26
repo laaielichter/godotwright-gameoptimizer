@@ -70,7 +70,7 @@ test("the probe splits the frame into its parts in Godot (headless), and the ver
     const r = await bench(p.dir, { godot, headless: true, route: "route.json", frames: 60, warmup: 10, label: "headless", timeoutMs: 240_000 });
     assert.deepEqual(r.errors, []);
     const rep = r.report;
-    assert.equal(rep.version, 2);
+    assert.equal(rep.version, 3);
     assert.equal(rep.display.headless, true);
     assert.equal(rep.display.fixed_fps, 60, "bench runs with --fixed-fps 60");
     for (const key of ["script_ms", "physics_ms", "render_cpu_ms", "gpu_ms", "draw_ms", "probe_ms"]) assert.equal(typeof rep.timing[key]?.p50, "number", key);

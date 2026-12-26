@@ -502,7 +502,7 @@ test("in Godot: measure two sets headless and judge them", { skip: liveGodot ? f
 
 test("the tool: description within 1000 characters, a strict schema, every input described, a command", async () => {
   const tool = toolByName.get("optimizer_experiment");
-  assert.equal(TOOLS.length, 20);
+  assert.equal(TOOLS.length, 25);
   assert.ok(tool.description.length <= 1000, `${tool.description.length} characters`);
   assert.equal(tool.inputSchema.additionalProperties, false);
   assert.deepEqual(tool.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false });

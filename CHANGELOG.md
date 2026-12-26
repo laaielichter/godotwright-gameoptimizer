@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+### New tools
+
+- `optimizer_stutter` (`stutter`): the cause of every hitch in a benchmark run, from the time of each part of that frame
+  and what changed in it, with how sure that is; `unknown` when no measured part explains it. Also p99.9, the 1% and
+  0.1% lows, the frames that missed each budget from 30 to 240 fps, and hitches that come back on a timer.
+- `optimizer_popin` (`popin`): flies through the running game and lists every object that appears or vanishes in view,
+  why, and what to change, and compares two flights. It follows objects with the engine's visibility rules, so it needs
+  no display.
+- `optimizer_startup` (`startup`): the engine, the autoloads, the main scene, the first picture, streaming and every
+  scene change, timed over several launches.
+- `optimizer_heatmap` (`heatmap`): a benchmark run and the pop-in of a flight per cell of the world, beside what the
+  scene file predicts for the same cells and how well the two agree.
+- `optimizer_bisect` (`bisect`): finds the commit that made a metric worse. It proves the regression first, measures
+  commits in a clone of its own, and calls one good or bad only when repeated runs prove it.
+
+- `fix hlod`: the stand-ins of a partitioned world become one mesh per chunk, simplified for the distance it is seen
+  from and with one colour per material. On the small demo world (Godot 4.7.2, 275 of 373 stand-ins): 175,080 to 64,056
+  triangles in the stand-ins. Whole frame at four wide views: draw calls -10%, primitives -13%, 0.43% of the pixels
+  changed at most, "improvement, picture unchanged" (Compatibility, llvmpipe), and no pop-in on two flights.
+
+### Fixed
+
+- GOStreamer: a chunk that went out of range was freed before its stand-in was there, so everything in it blinked out
+  and came back as the stand-in. It now stays until the stand-in is in the tree. On a backwards flight of 420 m through
+  a small demo world (headless, Godot 4.7.2) `popin` counted 1072 and 1074 changes in view before (two runs) and 0 after. Games that have
+  the kit get this with `fix install`.
+- GOStreamer: attaching a chunk no longer makes a debug build of Godot 4.7 and newer print a warning with a backtrace
+  for every node.
+- `bench`: the probe walked the whole tree every frame, which was in the frame times it reported. In a tree of 4,171
+  nodes the probe's own work went from about 1.8 ms to 0.03 ms per frame (headless, Godot 4.7.2). Runs of the old probe
+  are "not comparable" with new ones: measure the baseline again.
+- `bench` no longer leaves an empty `addons` folder in a project that had none.
+
+### Changed
+
+- `compare` and `experiment` see one object that vanished. Until now only the share of changed pixels over the whole
+  picture counted (2%), so a house gone from view at 39 m (0.99% of the pixels) was still "improvement, picture
+  unchanged". A compact place that changed as a whole (`worst_spot`, over `spot_limit`, default 0.2% of the picture) is
+  now a changed picture. Two runs of the same demo, and the `ranges` and `lights` fixes on it, stay "same".
+- CI: one of the two macOS jobs runs on an Intel Mac, so both processor types are tested and fewer jobs wait for the
+  arm64 machines, which GitHub often had none of.
+- `<command> --help` prints that command's options, built from the same descriptions the agents read, and
+  `explain <unknown topic>` is an error that suggests the topic you meant. Thanks to @ZiadtahaM for both (#14, #15).
 - `audit`: `script/whole-tree-search` now also reports one or two places, when the search runs again and again and its
   result is thrown away, such as a helper that looks for the sun twice per second. Behind a timer that is still a
   hitch at every run. Such places are marked `repeats` in the evidence.

@@ -33,6 +33,7 @@ const RISK_NOTE = {
   lights: "Changes what is drawn far away: keep it only when the comparison says the picture is unchanged.",
   ranges: "Changes what is drawn far away: keep it only when the comparison says the picture is unchanged; tune pixels.",
   instancing: "Structural: never apply it without a baseline, and commit to git first. It trades nodes for draw calls: keep it only when the comparison on the target hardware is better.",
+  hlod: "Changes how the far world looks: textures become one colour per material. Compare the pictures. Needs the partition fix first.",
   partition: "Structural: needs the install fix, a baseline and a git commit first. Scripts that looked up moved nodes by path must wait for GOStreamer.chunk_loaded or use groups.",
   origin: "Structural: needs the install fix and a git commit first. Code that keeps world positions in variables must listen to GOOrigin.origin_shifted. Measure with mode fly before and after.",
 };
@@ -49,11 +50,12 @@ const EFFECT = {
   lights: "fewer lights and shadow passes far from the camera",
   ranges: "fewer objects drawn and fewer shadow casters",
   instancing: "far fewer nodes; draw calls can go either way",
+  hlod: "far away: one draw per chunk and fewer triangles",
   partition: "only the chunks near the player are loaded: less memory, fewer nodes, shorter load",
   origin: "no jitter far from the origin",
 };
 const REIMPORT = new Set(["install", "textures", "audio", "lods", "animation"]);
-const STRUCTURAL = new Set(["instancing", "partition", "origin"]);
+const STRUCTURAL = new Set(["instancing", "partition", "hlod", "origin"]);
 const KEEP = 'Keep the fix only on "improvement, picture unchanged". On "regression": optimizer_undo. On "mixed", "more hitches" or a changed picture: look, then tune or undo.';
 
 const freeLabel = (taken, base) => {

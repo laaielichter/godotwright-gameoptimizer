@@ -284,7 +284,7 @@ export class Project {
       try {
         const j = JSON.parse(this.text(m) ?? "");
         if (typeof j?.source_scene === "string") sources.add(this.rel(j.source_scene));
-        for (const c of Array.isArray(j?.chunks) ? j.chunks : []) for (const k of ["scene", "lod_scene"]) if (typeof c?.[k] === "string") listed.add(this.rel(c[k]));
+        for (const c of Array.isArray(j?.chunks) ? j.chunks : []) for (const k of ["scene", "lod_scene", "lod_source"]) if (typeof c?.[k] === "string") listed.add(this.rel(c[k]));
       } catch {
         /* not a manifest we can read: its folder still holds chunks */
       }

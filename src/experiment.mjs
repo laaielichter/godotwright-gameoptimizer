@@ -41,7 +41,7 @@ export const METRICS = [
 /** `size` is the build size of the copy, read from its files: one exact value per state, no runs. */
 export const METRIC_KEYS = [...METRICS.map((m) => m[0]), "size"];
 
-export const STRUCTURAL = new Set(["instancing", "partition", "origin"]);
+export const STRUCTURAL = new Set(["instancing", "partition", "hlod", "origin"]);
 // Fixes whose effect needs Godot's import before it can be measured (undoing one needs it again).
 // Fixes that only work with the runtime kit: the install fix is applied with them, and undone with them.
 const NEEDS_INSTALL = new Set(["partition", "origin"]);
@@ -65,14 +65,14 @@ export const experimentDir = (project, name) => join(project.root, ".gameoptimiz
  * `p` (under the project's .gameoptimizer folder) as it is, when no symbolic link on the way takes it out of the
  * project: the experiment deletes and writes there, and a link in a cloned project must not send that elsewhere.
  */
-function ownState(project, p) {
+export function ownState(project, p) {
   const want = join(realOf(project.root), relative(project.root, p));
   const real = realOf(p);
   if (real !== want) throw new OptimizerError(`${p} leads through a symbolic link to ${real}: nothing was deleted or written.`, "An experiment only writes its own folder under .gameoptimizer/experiments/ in the project. Remove the link, or run the experiment on the project it belongs to.");
   return p;
 }
 
-function ensureState(project, dir) {
+export function ensureState(project, dir) {
   ownState(project, dir);
   mkdirSync(dir, { recursive: true });
   const ignore = join(project.root, ".gameoptimizer", ".gdignore");
@@ -237,7 +237,7 @@ export function judgeSets(before, after, { confidence = 0.95, minEffect = 2, obj
   let picture = { visual: "not compared" };
   try {
     const c = compare({ root: dirname(before.runs[0].file) }, before.runs[0].file, after.runs[0].file, { visualLimit });
-    picture = { visual: c.visual, ...(c.worst_picture_change_percent !== null ? { worst_change_percent: c.worst_picture_change_percent } : {}) };
+    picture = { visual: c.visual, ...(c.worst_picture_change_percent !== null ? { worst_change_percent: c.worst_picture_change_percent } : {}), ...(c.worst_spot ? { worst_spot: c.worst_spot } : {}) };
   } catch {
     /* no frame data or unreadable screenshots: not compared */
   }
@@ -251,7 +251,7 @@ export function judgeSets(before, after, { confidence = 0.95, minEffect = 2, obj
   const done = (verdict, reason) => result(verdict, reason, { metrics: rows, picture, better: better.map((r) => r.key), worse: worse.map((r) => r.key) });
   if (objective?.length && !goals.length) notes.push(`None of the objective metrics (${objective.join(", ")}) has a value in these runs.`);
   if (worse.length) return done("regression", `Significantly worse: ${worse.map(describe).join("; ")}.`);
-  if (picture.visual === "changed") return done("picture changed", `The screenshots differ in ${picture.worst_change_percent}% of the pixels at the worst station (limit ${visualLimit}%): look at them before keeping this.`);
+  if (picture.visual === "changed") return done("picture changed", `The screenshots differ in ${picture.worst_change_percent}% of the pixels at the worst station (limit ${visualLimit}%)${picture.worst_spot && picture.worst_change_percent <= visualLimit ? `, but one place of ${picture.worst_spot.percent}% of the picture changed as a whole at station ${picture.worst_spot.station}` : ""}: look at them before keeping this.`);
   if (maxRegression !== null) {
     // Not shown to be worse is not shown to be safe: every metric must exclude a regression of this size. An exact
     // metric does so by its values; a varying one by the upper end of its interval, in percent of the median

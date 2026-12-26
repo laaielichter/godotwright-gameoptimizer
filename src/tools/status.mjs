@@ -290,7 +290,7 @@ function setupDiff(project, a, b) {
 }
 
 // What can be tuned when a fix helps in one place and hurts in another (the optimizer_fix inputs it reads).
-const TUNE = { ranges: "pixels", instancing: "pixels, cell_size, min_count", partition: "load_radius, far_radius, cell_size, pixels", policy: "pixels", textures: "size_limit", audio: "min_seconds", physics: "max_steps", origin: "threshold" };
+const TUNE = { ranges: "pixels", hlod: "pixels", instancing: "pixels, cell_size, min_count", partition: "load_radius, far_radius, cell_size, pixels", policy: "pixels", textures: "size_limit", audio: "min_seconds", physics: "max_steps", origin: "threshold" };
 const undoText = (e) => `optimizer_undo {"id": ${e.id}}`;
 
 /** The single next step, from the state: a ready tool call with the reason. */

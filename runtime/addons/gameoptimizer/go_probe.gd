@@ -12,6 +12,8 @@ extends Node
 ##   --go-wait-settled=1       wait (at most 30 s) until every GOStreamer is settled before measuring
 ##   --go-renderer=<method>    the --rendering-method the run forced (forward_plus, mobile, gl_compatibility):
 ##                             the report's renderer on Godot 4.3, which cannot ask the engine (GOQuality reads it too)
+##   --go-startup=<seconds>    keep watching the start for this long before measuring (optimizer_startup)
+##   --go-until-scene=<path>   and until the game has changed to this scene (at most 60 s)
 ##
 ## Where the time of a frame goes, measured per frame (the report's `timing`, per station and for the run):
 ##   script_ms      from SceneTree.process_frame to the probe (every _process, it runs last), plus what runs after
@@ -28,6 +30,10 @@ extends Node
 ##   probe_ms       the probe's own work
 ## Performance.TIME_PROCESS and TIME_PHYSICS_PROCESS (the report's process_ms and physics_ms) are the slowest
 ## frame of the last second, and TIME_PROCESS includes rendering (main/main.cpp), so they cannot split a frame.
+## The report's `series` holds every part of every measured frame, column by column, with what changed in that frame
+## (nodes, resources, video memory, pipeline compiles, streaming): optimizer_stutter finds the cause of a hitch in it.
+## The report's `startup` holds the marks of the start, in ms since the engine started.
+##
 ## The draw calls, objects and primitives of every pass (visible, shadow, canvas) come from viewport_get_render_info.
 ##
 ## Route positions are world positions. In a game with a floating origin (GOOrigin) the world moves back while the
@@ -43,6 +49,10 @@ const PASS_INFOS := ["objects", "primitives", "draw_calls"]
 # Every measured viewport takes two of the 256 timestamp queries a frame has (max_timestamp_query_elements).
 const MAX_MEASURED_SUBVIEWPORTS := 16
 const VIEWPORT_RESCAN_FRAMES := 60
+# The report keeps the parts of at most this many frames, so a very long run does not write a huge file.
+const MAX_SERIES_FRAMES := 20000
+const UNTIL_SCENE_TIMEOUT_USEC := 60_000_000
+const MAX_SCENE_MARKS := 32
 
 enum Phase { IDLE, WAIT_SCENE, WARMUP, MEASURE, STATION_SETTLE, STATION_SAMPLE, STATION_SHOT, DONE }
 
@@ -101,8 +111,39 @@ var _draw_ms: float = 0.0
 var _probe_ms: float = 0.0
 var _parts: Dictionary = {} # this frame's parts, filled at the start of _process
 var _passes: Dictionary = {} # this frame's passes, filled by _record
+# What the game held at each measured frame, for the report's `series`.
+# Nodes the probe has to know, noted as they enter the tree: walking the whole tree every frame would cost
+# milliseconds in a big world, and the probe would measure itself.
+var _known_streamers: Array = []
+var _known_subviewports: Array = []
+var _known_origins: Array = []
+var _node_counts: PackedInt32Array = PackedInt32Array()
+var _resource_counts: PackedInt32Array = PackedInt32Array()
+var _video_mem_mb: PackedFloat32Array = PackedFloat32Array()
+var _draw_calls: PackedInt32Array = PackedInt32Array()
+var _primitives: PackedInt32Array = PackedInt32Array()
+# The start of the game, in microseconds since the engine started (0: not reached).
+var _startup_usec: int = 0
+var _until_scene: String = ""
+var _init_usec: int = Time.get_ticks_usec()
+var _enter_usec: int = 0
+var _ready_usec: int = 0
+var _first_process_usec: int = 0
+var _first_draw_usec: int = 0
+var _settled_usec: int = 0
+var _settle_checked: bool = false
+var _had_streamers: bool = false
+var _scene_marks: Array[Dictionary] = []
+var _last_scene_id: int = 0
 # The game's GOOrigin in the measuring camera's viewport, or null. Untyped, so one that was freed reads as gone.
 var _origin: Variant = null
+
+
+## Every node enters the tree before the first _ready runs, and the _ready calls follow in order: the autoloads, this
+## one last of them, then the main scene. So the time from here to _ready is the _ready of the other autoloads.
+func _enter_tree() -> void:
+	if _enter_usec == 0:
+		_enter_usec = Time.get_ticks_usec()
 
 
 func _ready() -> void:
@@ -122,8 +163,13 @@ func _ready() -> void:
 			_tier = arg.trim_prefix("--go-tier=")
 		elif arg.begins_with("--go-wait-settled="):
 			_wait_settled = arg.trim_prefix("--go-wait-settled=") not in ["0", "false", ""]
+		elif arg.begins_with("--go-startup="):
+			_startup_usec = int(maxf(arg.trim_prefix("--go-startup=").to_float(), 0.0) * 1000000.0)
+		elif arg.begins_with("--go-until-scene="):
+			_until_scene = arg.trim_prefix("--go-until-scene=")
 	if _out == "":
 		return
+	_ready_usec = Time.get_ticks_usec()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	# Measured last in the frame, after every other node.
 	process_priority = 1 << 20
@@ -136,6 +182,7 @@ func _ready() -> void:
 	for key: String in TIMING_KEYS:
 		_timing[key] = []
 		_station_timing[key] = []
+	_watch_tree()
 	get_tree().physics_frame.connect(_on_physics_frame)
 	get_tree().process_frame.connect(_on_process_frame)
 	RenderingServer.frame_pre_draw.connect(_on_pre_draw)
@@ -231,6 +278,8 @@ func _on_pre_draw() -> void:
 func _on_post_draw() -> void:
 	if _draw_start_usec > 0:
 		_draw_end_usec = Time.get_ticks_usec()
+		if _first_draw_usec == 0:
+			_first_draw_usec = _draw_end_usec
 		_draw_ms = float(_draw_end_usec - _draw_start_usec) / 1000.0
 		_draw_start_usec = 0
 
@@ -272,14 +321,13 @@ func _refresh_viewports() -> void:
 	if not _viewports.has(root):
 		_measure_viewport(root)
 	var drawn := 0
-	var stack: Array[Node] = [root]
-	while not stack.is_empty():
-		var node: Node = stack.pop_back()
-		if node is SubViewport and (node as SubViewport).render_target_update_mode == SubViewport.UPDATE_ALWAYS:
+	_watch_tree()
+	_known_subviewports = _in_tree(_known_subviewports)
+	for node: Node in _known_subviewports:
+		if (node as SubViewport).render_target_update_mode == SubViewport.UPDATE_ALWAYS:
 			drawn += 1
 			if not _viewports.has(node) and _viewports.size() <= MAX_MEASURED_SUBVIEWPORTS:
 				_measure_viewport(node as SubViewport)
-		stack.append_array(node.get_children())
 	_viewports_not_measured = maxi(drawn - (_viewports.size() - 1), _viewports_not_measured)
 
 
@@ -288,6 +336,8 @@ func _stop_measuring() -> void:
 		if is_instance_valid(entry):
 			RenderingServer.viewport_set_measure_render_time((entry as Viewport).get_viewport_rid(), false)
 	_viewports.clear()
+	if get_tree().node_added.is_connected(_note_node):
+		get_tree().node_added.disconnect(_note_node)
 	if get_tree().physics_frame.is_connected(_on_physics_frame):
 		get_tree().physics_frame.disconnect(_on_physics_frame)
 	if get_tree().process_frame.is_connected(_on_process_frame):
@@ -350,16 +400,47 @@ func _load_route(path: String) -> void:
 			_path_lengths.append(_path_total)
 
 
-func _streamers() -> Array[Node]:
-	var found: Array[Node] = []
+## Notes what is in the tree already, once, and from then on what enters it.
+func _watch_tree() -> void:
+	if get_tree().node_added.is_connected(_note_node):
+		return
 	var stack: Array[Node] = [get_tree().root]
 	while not stack.is_empty():
 		var node: Node = stack.pop_back()
-		# By its methods, not its class: the probe also runs in a project that has only this file.
-		if node.has_method("is_settled") and node.has_method("get_stats") and node.has_method("load_manifest"):
-			found.append(node)
-		else:
-			stack.append_array(node.get_children())
+		_note_node(node)
+		stack.append_array(node.get_children())
+	get_tree().node_added.connect(_note_node)
+
+
+## Called for every node that enters the tree. Streamers and floating origins are known by their methods, not their
+## class: the probe also runs in a project that has only this file. (GOStreamer has get_origin_offset() too, but not
+## local_position().)
+func _note_node(node: Node) -> void:
+	if node is SubViewport:
+		if not _known_subviewports.has(node):
+			_known_subviewports.append(node)
+	elif node.get_script() == null:
+		return
+	elif node.has_method(&"load_manifest") and node.has_method(&"is_settled") and node.has_method(&"get_stats"):
+		if not _known_streamers.has(node):
+			_known_streamers.append(node)
+	elif node.has_method(&"get_origin_offset") and node.has_method(&"local_position") and node.has_method(&"register_root"):
+		if not _known_origins.has(node):
+			_known_origins.append(node)
+
+
+## The nodes of a list that are still in the tree. A freed one leaves the list, one that left the tree comes back
+## through node_added.
+func _in_tree(list: Array) -> Array:
+	return list.filter(func(entry: Variant) -> bool: return is_instance_valid(entry) and (entry as Node).is_inside_tree())
+
+
+func _streamers() -> Array[Node]:
+	var found: Array[Node] = []
+	_watch_tree()
+	for entry: Variant in _known_streamers:
+		if is_instance_valid(entry) and (entry as Node).is_inside_tree():
+			found.append(entry as Node)
 	return found
 
 
@@ -378,21 +459,18 @@ func _streamers_loading() -> int:
 	return total
 
 
-## Finds the game's floating origin by its methods, not its class (the probe also runs in a project that has only
-## this file; GOStreamer has get_origin_offset() too, but not local_position()): the first one in the viewport of the
-## measuring camera, whose world it moves. Called when the scene is there, at every station and with every viewport
-## rescan, so one the game adds or frees later is seen.
+## Finds the game's floating origin: the first one in the viewport of the measuring camera, whose world it moves.
+## Called when the scene is there, at every station and with every viewport rescan, so one the game adds or frees
+## later is seen.
 func _find_origin() -> void:
 	var viewport: Viewport = _camera.get_viewport() if _camera != null and _camera.is_inside_tree() else get_viewport()
 	_origin = null
-	var stack: Array[Node] = [get_tree().root]
-	while not stack.is_empty():
-		var node: Node = stack.pop_back()
-		if node.has_method(&"get_origin_offset") and node.has_method(&"local_position") and node.has_method(&"register_root") \
-				and node.get_viewport() == viewport:
+	_watch_tree()
+	_known_origins = _in_tree(_known_origins)
+	for node: Node in _known_origins:
+		if node.get_viewport() == viewport:
 			_origin = node
 			return
-		stack.append_array(node.get_children())
 
 
 ## The sum of the GOOrigin's shifts (global space; zero without one): world position = position now + this.
@@ -538,12 +616,88 @@ func _record(frame_ms: float) -> void:
 	_last_compiles = compiles
 	_sample_monitors()
 	_sample_custom()
+	if _node_counts.size() < MAX_SERIES_FRAMES:
+		_node_counts.append(int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)))
+		_resource_counts.append(int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)))
+		_draw_calls.append(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
+		_primitives.append(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+		_video_mem_mb.append(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0)
+
+
+## Notes when the game first runs and when it goes to another scene (a boot scene, a menu, the world).
+func _watch_scene(now: int) -> void:
+	var scene := get_tree().current_scene
+	if scene == null or scene.get_instance_id() == _last_scene_id:
+		return
+	_last_scene_id = scene.get_instance_id()
+	if _scene_marks.size() < MAX_SCENE_MARKS:
+		_scene_marks.append({"scene": scene.scene_file_path, "ms": snappedf(float(now) / 1000.0, 0.001)})
+
+
+## True while the start is still being watched: the scene that was asked for has not come yet, or the seconds to
+## watch are not over.
+func _watching_start(now: int) -> bool:
+	if _until_scene != "":
+		var scene := get_tree().current_scene
+		if scene == null or scene.scene_file_path != _until_scene:
+			if now - _phase_start_usec < UNTIL_SCENE_TIMEOUT_USEC:
+				return true
+			_warnings.append("the game did not change to %s within 60 s" % _until_scene)
+		_until_scene = ""
+		# The new scene may have streamers of its own.
+		_settle_checked = false
+		_settled_usec = 0
+		_phase_start_usec = now
+		return true
+	return now - _phase_start_usec < _startup_usec
+
+
+func _startup_report() -> Dictionary:
+	var ms := func(usec: int) -> Variant: return null if usec == 0 else snappedf(float(usec) / 1000.0, 0.001)
+	return {
+		"probe_created_ms": ms.call(_init_usec),
+		"tree_entered_ms": ms.call(_enter_usec),
+		"autoloads_ready_ms": ms.call(_ready_usec),
+		"first_process_ms": ms.call(_first_process_usec),
+		"first_draw_ms": ms.call(_first_draw_usec),
+		"streaming_settled_ms": ms.call(_settled_usec) if _had_streamers else null,
+		"scenes": _scene_marks,
+	}
+
+
+## Every measured frame, column by column. A value that a run cannot have (GPU time in headless) is 0, as in timing.
+func _series_report() -> Dictionary:
+	var count := mini(_frame_ms.size(), _node_counts.size())
+	var out := {"frames": count, "truncated": _frame_ms.size() > count}
+	var rounded := func(values: Variant, step: float) -> Array:
+		var list: Array = []
+		for index: int in count:
+			list.append(snappedf(float(values[index]), step))
+		return list
+	out["frame_ms"] = rounded.call(_frame_ms, 0.001)
+	for key: String in TIMING_KEYS:
+		out[key] = rounded.call(_timing[key], 0.001)
+	out["pipeline_compiles"] = Array(_compiles.slice(0, count))
+	out["streamer_loading"] = Array(_loading.slice(0, count))
+	out["nodes"] = Array(_node_counts)
+	out["resources"] = Array(_resource_counts)
+	out["draw_calls"] = Array(_draw_calls)
+	out["primitives"] = Array(_primitives)
+	out["video_mem_mb"] = rounded.call(_video_mem_mb, 0.01)
+	var positions: Array = []
+	for index: int in count:
+		positions.append([snappedf(_positions[index].x, 0.1), snappedf(_positions[index].y, 0.1), snappedf(_positions[index].z, 0.1)])
+	out["pos"] = positions
+	return out
 
 
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_usec()
 	var frame_ms := float(now - _last_usec) / 1000.0
 	_last_usec = now
+	if _first_process_usec == 0:
+		_first_process_usec = now
+	_watch_scene(now)
 	_take_parts(now)
 	_step(now, frame_ms)
 	# The probe's own work, and the end of the process step after it, are counted on the next frame.
@@ -593,8 +747,15 @@ func _step(now: int, frame_ms: float) -> void:
 				return
 			if _wait_settled and not _streamers_settled() and now - _phase_start_usec < SETTLE_TIMEOUT_USEC:
 				return
-			if _wait_settled and not _streamers_settled():
-				_warnings.append("streamers were not settled after 30 s; measured anyway")
+			if _wait_settled and not _settle_checked:
+				_settle_checked = true
+				_had_streamers = not _streamers().is_empty()
+				if not _streamers_settled():
+					_warnings.append("streamers were not settled after 30 s; measured anyway")
+				else:
+					_settled_usec = now
+			if (_startup_usec > 0 or _until_scene != "") and _watching_start(now):
+				return
 			_last_compiles = _compile_count()
 			_count = 0
 			if _mode == "stations":
@@ -806,7 +967,7 @@ func _finish() -> void:
 	var scene := get_tree().current_scene
 	var quality := get_node_or_null(^"/root/GOQuality")
 	var report := {
-		"version": 2,
+		"version": 3,
 		"engine": "%d.%d.%d" % [version["major"], version["minor"], version["patch"]],
 		"renderer": _detect_rendering_method(),
 		"adapter": RenderingServer.get_video_adapter_name(),
@@ -829,6 +990,8 @@ func _finish() -> void:
 		"pipeline_compiles": compiles_total,
 		"monitors": monitors,
 		"custom_monitors": _custom_report(_custom),
+		"series": _series_report(),
+		"startup": _startup_report(),
 		"stations": _station_reports,
 		"streamers": streamers,
 		"origin": origin,

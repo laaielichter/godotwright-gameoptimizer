@@ -79,7 +79,7 @@ Add a Node3D with `go_streamer.gd` and set `manifest_path`. The node may have or
 Coordinates are in the streamer's local space. Distance is measured to the chunk's box. A chunk loads on a loader
 thread, its root becomes a child of the streamer (named after the id), and the root's children are attached within
 `frame_budget_ms` per frame; unloading is spread the same way. `lod_scene` is a stand-in shown while the chunk is
-not loaded (up to `lod_radius`; 0: always). A chunk's own `load_radius` / `unload_radius` override the defaults.
+not loaded (up to `lod_radius`; 0: always); a chunk that goes out of range stays until its stand-in is in the tree. A chunk's own `load_radius` / `unload_radius` override the defaults.
 The children keep their owner, so `%UniqueName` and `owner` work as in the scene; a chunk root with a script of its
 own is added in one piece, so its `_ready` and `@onready` see its children. `load_manifest()` can be called while
 streaming: chunks it lists again keep what they are doing, the ones it drops are unloaded. A streamer that leaves the
@@ -297,6 +297,10 @@ are recorded.
 | `gpu_ms` | `RenderingServer.viewport_get_measured_render_time_gpu()` |
 | `draw_ms` | `frame_pre_draw` to `frame_post_draw`: CPU rendering, the updates no viewport times (particles, reflection probes, VoxelGI), and waiting for the GPU and the display |
 | `probe_ms` | the probe's own work |
+
+`series` holds the same parts of every measured frame (at most 20,000), column by column, with the node and resource
+count, video memory, pipeline compiles and streaming at each: `optimizer_stutter` reads it. `startup` holds the marks
+of the start in ms since the engine started: `optimizer_startup` reads those.
 
 Render times are measured for the root viewport and the first 16 SubViewports that update every frame
 (`viewports_measured`; `subviewports_not_measured` counts the rest). Headless nothing is drawn, so the render parts

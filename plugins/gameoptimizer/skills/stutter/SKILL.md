@@ -20,6 +20,10 @@ what was loading) and the p99 frame time, never the mean.
 - Read `pipeline_compiles` and each hitch's compile count: a hitch with compiles is shader or pipeline stutter.
   Godot counts them from 4.4 on: on Godot 4.3 the count is always 0, which does not rule shader stutter out (look
   at what the hitch was loading, and whether it happens only the first time something is seen).
+- `optimizer_stutter {project, run: "baseline"}`: every hitch with the part of the frame that holds its extra time and
+  what changed in that frame, grouped by cause, and hitches that repeat on a timer. Measure 1000 frames or more. A
+  cause that says `likely` is the best explanation, `unknown` means no measured part explains it: do not guess.
+- Things that pop in or blink are no hitch: `optimizer_popin {project, speed: 30}` names them.
 - Without Godot there is no hitch to measure: say so, and work from the audit alone.
 
 ## 2. Find the cause
@@ -68,7 +72,8 @@ built the nodes (`made_by`). Many nodes made in one frame are a hitch by themsel
   says `script-bound` when scripts limit the frame. The script findings name the lines to change.
 - Moving script work to `WorkerThreadPool`: read `optimizer_explain {topic: "worker-threads"}` first. Functions that
   several tasks enter together must avoid `match`, untyped operators and int `%` and `/` in Godot 4.8.
-- A slow start: load what the first screen does not need with `ResourceLoader.load_threaded_request()` behind the
+- A slow start: `optimizer_startup {project}` says which phase takes the time (autoloads, main scene, first picture,
+  streaming); with `label: "after", baseline: "startup"` it compares. Then load what the first screen does not need with `ResourceLoader.load_threaded_request()` behind the
   loading screen, poll `ResourceLoader.load_threaded_get_status()`, then `ResourceLoader.load_threaded_get()`;
   replace a `preload` of a big scene in an autoload with that.
 - After the `textures`, `lods` or `audio` fix, bench with `reimport: true`.

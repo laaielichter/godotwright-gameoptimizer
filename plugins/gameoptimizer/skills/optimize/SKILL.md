@@ -54,6 +54,17 @@ own: `optimizer_experiment {project, action: "measure", set: "before"}`, change 
 then `optimizer_experiment {project, action: "judge"}`. "no significant change" means take it back or measure more
 runs, not keep it.
 
+What the averages hide has its own tools. `optimizer_bench {project, mode: "fly", frames: 1000, label: "fly"}`, then
+`optimizer_stutter {project, run: "fly"}`: the cause of every hitch, with how sure that is, and the budgets missed.
+`optimizer_popin {project, speed: 30}`: what appears or vanishes in view (use the player's real speed); after a
+change `optimizer_popin {project, label: "after", baseline: "popin"}`. `optimizer_startup {project}`: how long each
+phase of the start takes. A cause of `unknown` is an answer: do not name one yourself.
+After `partition`, `optimizer_fix {project, fix: "hlod"}` makes one light mesh of each far stand-in. Compare the pictures
+from places with a wide view, and fly `optimizer_popin` again.
+`optimizer_heatmap {project, run: "fly"}` shows where in the world the time goes, beside what the files predict.
+When the game became slower and nobody knows when: `optimizer_bisect {project, good: "<commit or tag>"}` finds the
+commit. It takes minutes per commit; `metric: "nodes", runs: 2, headless: true` is quick.
+
 `optimizer_history {project}` lists every run against the baseline when you lose track of what helped
 (`trend: true` adds the slope per metric and the run where it jumped). `optimizer_plan {project}` gives the plan as
 a checklist with every call, `optimizer_doctor {project}` checks the machine before you start, and

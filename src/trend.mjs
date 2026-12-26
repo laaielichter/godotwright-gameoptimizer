@@ -74,7 +74,7 @@ export function gitCommit(dir) {
 
 /** What must be equal for two runs to be compared: GPU, renderer, resolution, window, mode, headless and scene. */
 export function setupKey(r) {
-  return JSON.stringify([r?.adapter ?? null, r?.renderer ?? null, r?.resolution ?? null, r?.window ?? null, r?.mode ?? null, r?.display?.headless === true, r?.launched_scene ?? r?.scene ?? null]);
+  return JSON.stringify([r?.adapter ?? null, r?.renderer ?? null, r?.resolution ?? null, r?.window ?? null, r?.mode ?? null, r?.display?.headless === true, r?.launched_scene ?? r?.scene ?? null, r?.version >= 3 ? "light" : "walks"]);
 }
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);

@@ -1,7 +1,7 @@
 // Measuring: runs the game with the probe on a fixed camera route, saves the report, and compares two reports
 // (frame times, hitches, draw calls, memory, and the screenshots of every station pixel by pixel).
 import { spawnSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, copyFileSync, statSync, accessSync, constants } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, rmdirSync, readdirSync, copyFileSync, statSync, accessSync, constants } from "node:fs";
 import { join, delimiter, resolve, basename, isAbsolute } from "node:path";
 import { Project, OptimizerError } from "./project.mjs";
 import { World } from "./world.mjs";
@@ -308,7 +308,7 @@ export function routeFor(project, scene, { regenerate = false, mode = "stations"
 }
 
 /** A route file the caller gave: res://, absolute, or relative to the project (else to the current folder). */
-function givenRoute(project, value) {
+export function givenRoute(project, value) {
   const candidates = value.startsWith("res://") ? [project.abs(value)] : isAbsolute(value) ? [value] : [join(project.root, value), resolve(value)];
   const file = candidates.find(isFile);
   if (!file) throw new OptimizerError(`The route file ${value} was not found.`, `Looked for ${[...new Set(candidates)].join(" and ")}. ${ROUTE_SHAPE}`);
@@ -335,11 +335,13 @@ export async function bench(root, options = {}) {
   } else if (options.route !== false) {
     routeFile = routeFor(project, scene, { mode: options.mode ?? "stations", regenerate: options.newRoute }).file;
   }
-  mkdirSync(join(dir, "bench"), { recursive: true });
+  // optimizer_startup keeps its launches apart, so they never show up among the benchmark runs.
+  const kind = options.startup ? "startup" : "bench";
+  mkdirSync(join(dir, kind), { recursive: true });
   if (!existsSync(join(dir, ".gdignore"))) writeFileSync(join(dir, ".gdignore"), "");
-  const label = (options.label ?? `run-${readdirSync(join(dir, "bench")).filter((f) => f.endsWith(".json")).length + 1}`).replace(/[^A-Za-z0-9_.-]/g, "_");
-  const out = join(dir, "bench", `${label}.json`);
-  const shotsDir = join(dir, "bench", label);
+  const label = (options.label ?? `run-${readdirSync(join(dir, kind)).filter((f) => f.endsWith(".json")).length + 1}`).replace(/[^A-Za-z0-9_.-]/g, "_");
+  const out = join(dir, kind, `${label}.json`);
+  const shotsDir = join(dir, kind, label);
   rmSync(out, { force: true });
   rmSync(shotsDir, { recursive: true, force: true });
 
@@ -348,6 +350,7 @@ export async function bench(root, options = {}) {
   // "Has the kit" means the whole kit: a lone probe file is a leftover of an interrupted run and is replaced.
   const hadProbe = existsSync(probeTarget) && existsSync(join(project.root, "addons", "gameoptimizer", "go_quality.gd"));
   const hadFolder = existsSync(join(project.root, "addons", "gameoptimizer"));
+  const hadAddons = existsSync(join(project.root, "addons"));
   const settingsFile = join(project.root, "project.godot");
   const settingsBefore = readFileSync(settingsFile, "utf8");
   const needAutoload = project.setting("autoload/GOProbe") === undefined;
@@ -375,6 +378,8 @@ export async function bench(root, options = {}) {
       mkdirSync(join(project.root, "addons", "gameoptimizer"), { recursive: true });
       copyFileSync(join(RUNTIME_DIR, "go_probe.gd"), probeTarget);
       cleanup.push(() => rmSync(probeTarget, { force: true }), () => rmSync(probeTarget + ".uid", { force: true }));
+      // Undone in reverse order: the kit's folder first, then an addons folder that was not there (only when empty).
+      if (!hadAddons) cleanup.push(() => rmdirSync(join(project.root, "addons")));
       if (!hadFolder) cleanup.push(() => rmSync(join(project.root, "addons", "gameoptimizer"), { recursive: true, force: true }));
     }
     if (needAutoload) {
@@ -397,6 +402,12 @@ export async function bench(root, options = {}) {
     // runs see the same animation, sun and physics state at the same frame. Frame times are still wall-clock.
     const fixedFps = options.fixedFps ?? 60;
     if (fixedFps > 0) args.push("--fixed-fps", String(fixedFps));
+    // Godot's own times of its start-up phases (an editor binary only): a JSON file written when it quits.
+    const engineFile = options.startup ? join(dir, kind, `${label}.engine.json`) : null;
+    if (engineFile) {
+      rmSync(engineFile, { force: true });
+      args.push("--benchmark-file", engineFile);
+    }
     args.push(`res://${scene}`, "--");
     args.push(`--go-probe=${out}`, `--go-frames=${options.frames ?? 300}`, `--go-warmup=${options.warmup ?? 30}`, "--go-wait-settled=1");
     if (routeFile) args.push(`--go-route=${routeFile}`);
@@ -405,6 +416,10 @@ export async function bench(root, options = {}) {
       args.push(`--go-shots=${shotsDir}`);
     }
     if (options.tier) args.push(`--go-tier=${options.tier}`);
+    if (options.startup) {
+      args.push(`--go-startup=${options.startup.seconds}`);
+      if (options.startup.untilScene) args.push(`--go-until-scene=${options.startup.untilScene}`);
+    }
     // Godot 4.3 has no RenderingServer.get_current_rendering_method() and keeps --rendering-method from the scripts'
     // OS.get_cmdline_args(): the probe and GOQuality read the method that was forced from here.
     if (options.renderer) args.push(`--go-renderer=${options.renderer}`);
@@ -434,6 +449,14 @@ export async function bench(root, options = {}) {
     // Whether the working tree had uncommitted changes is not known, and not guessed.
     const git = gitCommit(project.root);
     if (git) report.git = git;
+    if (engineFile && existsSync(engineFile)) {
+      try {
+        report.engine_phases = JSON.parse(readFileSync(engineFile, "utf8"));
+      } catch {
+        /* cut off: the probe's own marks remain */
+      }
+      rmSync(engineFile, { force: true });
+    }
     writeFileSync(out, JSON.stringify({ ...report, label, route: routeFile, launched_scene: scene, requested_resolution: options.resolution ?? null, errors: result.errors }, null, 1));
     return result;
   } finally {
@@ -465,7 +488,54 @@ export function loadReport(project, labelOrFile) {
   throw new OptimizerError(`No benchmark report "${labelOrFile}".`, have.length ? `Reports here: ${have.join(", ")}.` : "Run optimizer_bench first.");
 }
 
-/** Pixel comparison of two screenshots: the share of pixels that changed and the mean difference. */
+const SPOT_FILL = 0.7; // a tile counts when this part of it changed: an edge that moved by a pixel does not
+
+/**
+ * The compact places where a picture changed: tiles (about 90 to the height) of which most pixels changed, joined to
+ * regions. An object that vanished, a missing shadow or a black texture is one such place; noise, dithering and edges
+ * that moved a little are not. Largest first, as a box in pixels and a percentage of the picture.
+ */
+function changedSpots(changed, width, height) {
+  const tile = Math.max(4, Math.round(height / 90));
+  const [cols, rows] = [Math.floor(width / tile), Math.floor(height / tile)];
+  const solid = new Uint8Array(cols * rows);
+  for (let ty = 0; ty < rows; ty++) {
+    for (let tx = 0; tx < cols; tx++) {
+      let count = 0;
+      for (let y = ty * tile; y < (ty + 1) * tile; y++) for (let x = tx * tile; x < (tx + 1) * tile; x++) count += changed[y * width + x];
+      if (count >= tile * tile * SPOT_FILL) solid[ty * cols + tx] = 1;
+    }
+  }
+  const spots = [];
+  for (let start = 0; start < solid.length; start++) {
+    if (solid[start] !== 1) continue;
+    const stack = [start];
+    solid[start] = 2;
+    let tiles = 0;
+    let [x0, y0, x1, y1] = [cols, rows, 0, 0];
+    while (stack.length) {
+      const at = stack.pop();
+      const [x, y] = [at % cols, Math.floor(at / cols)];
+      tiles++;
+      [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+      for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+        const next = ny * cols + nx;
+        if (nx >= 0 && ny >= 0 && nx < cols && ny < rows && solid[next] === 1) {
+          solid[next] = 2;
+          stack.push(next);
+        }
+      }
+    }
+    // One or two tiles are too small to be a thing a player misses.
+    if (tiles > 2) spots.push({ box: [x0 * tile, y0 * tile, (x1 + 1) * tile, (y1 + 1) * tile], percent: Math.round(((tiles * tile * tile) / (width * height)) * 10000) / 100 });
+  }
+  return spots.sort((a, b) => b.percent - a.percent).slice(0, 5);
+}
+
+/**
+ * Pixel comparison of two screenshots: the share of pixels that changed, the mean difference, and `spots`: the compact
+ * places that changed, which a share over the whole picture hides.
+ */
 export function diffShots(fileA, fileB, { tolerance = 24 } = {}) {
   const a = decodePng(readFileSync(fileA));
   const b = decodePng(readFileSync(fileB));
@@ -473,13 +543,18 @@ export function diffShots(fileA, fileB, { tolerance = 24 } = {}) {
   let changed = 0;
   let sum = 0;
   const n = a.width * a.height;
+  const marks = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     const k = i * 4;
     const d = Math.abs(a.data[k] - b.data[k]) + Math.abs(a.data[k + 1] - b.data[k + 1]) + Math.abs(a.data[k + 2] - b.data[k + 2]);
     sum += d;
-    if (d > tolerance * 3) changed++;
+    if (d > tolerance * 3) {
+      changed++;
+      marks[i] = 1;
+    }
   }
-  return { comparable: true, changed_percent: Math.round((changed / n) * 10000) / 100, mean_difference: Math.round((sum / n / 3) * 100) / 100 };
+  const spots = changed ? changedSpots(marks, a.width, a.height) : [];
+  return { comparable: true, changed_percent: Math.round((changed / n) * 10000) / 100, mean_difference: Math.round((sum / n / 3) * 100) / 100, ...(spots.length ? { spots } : {}) };
 }
 
 // ---- what bounds the frame ------------------------------------------------------------------------------------
@@ -608,6 +683,8 @@ export function classifyFrame(t, setup) {
   return out(top.bound, `CPU ${ms(cpu)} of the ${ms(f)} frame (${share(cpu / f)}), more than the GPU's ${ms(part.gpu)}; the largest CPU part is ${top.name}: ${ms(top.value)} (${share(top.value / f)})${close}`);
 }
 
+export { setupOf as frameSetup };
+
 const stationTiming = (s) => (s?.timing && typeof s.timing === "object" ? { frame_ms: s.frame_ms?.p50, ...s.timing } : null);
 function runTiming(report) {
   const t = report?.timing;
@@ -713,6 +790,9 @@ function frameMoves(a, b, boundA, boundB, { noise, frameVerdict }) {
 // A change from 0 has no percentage (null); its verdict comes from the direction of the change.
 const pct = (a, b) => (a > 0 ? Math.round(((b - a) / a) * 1000) / 10 : round(a) === round(b) ? 0 : null);
 
+/** Which kind of probe measured a run: "light" since report version 3, "walks" before (or when it does not say). */
+export const probeCost = (report) => (num(report?.version) >= 3 ? "light" : "walks");
+
 /** Why two runs have no pictures to compare, in words an agent can act on. */
 function whyNoPictures(a, b, baseLabel, newLabel, stations) {
   if (a.mode === "fly" || b.mode === "fly") return `${a.mode === "fly" && b.mode === "fly" ? "both runs are" : `${a.mode === "fly" ? baseLabel : newLabel} is`} in fly mode, which takes no screenshots`;
@@ -763,7 +843,7 @@ function customRows(a, b, row) {
  * Compares a run with a baseline. `performance` judges the frame time percentiles (better, same, worse, or mixed
  * when some got better and others worse); the verdict also weighs the hitches and whether the picture was compared.
  */
-export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit = 2.0, allowDifferentHardware = false } = {}) {
+export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit = 2.0, spotLimit = 0.2, allowDifferentHardware = false } = {}) {
   const A = loadReport(project, baseLabel);
   const B = loadReport(project, newLabel);
   const a = A.report;
@@ -818,6 +898,7 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
   const dirA = A.file.replace(/\.json$/, "");
   const dirB = B.file.replace(/\.json$/, "");
   let worstVisual = 0;
+  let worstSpot = null;
   const count = Math.min(a.stations?.length ?? 0, b.stations?.length ?? 0);
   for (let i = 0; i < count; i++) {
     const sa = a.stations[i];
@@ -828,7 +909,11 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
     if (fa && fb && existsSync(fa) && existsSync(fb)) {
       try {
         st.picture = diffShots(fa, fb);
-        if (st.picture.comparable) worstVisual = Math.max(worstVisual, st.picture.changed_percent);
+        if (st.picture.comparable) {
+          worstVisual = Math.max(worstVisual, st.picture.changed_percent);
+          const spot = st.picture.spots?.[0];
+          if (spot && spot.percent > (worstSpot?.percent ?? 0)) worstSpot = { station: i, ...spot };
+        }
       } catch (e) {
         st.picture = { comparable: false, reason: String(e.message ?? e) };
       }
@@ -840,13 +925,15 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
   const worse = speed.filter((r) => r.verdict === "worse").length;
   const better = speed.filter((r) => r.verdict === "better").length;
   const performance = worse > 0 && better === 0 ? "worse" : better > 0 && worse === 0 ? "better" : worse > 0 ? "mixed" : "same";
-  const visual = !hasPictures ? "not compared" : worstVisual <= visualLimit ? "same" : "changed";
+  // Under the limit for the whole picture, but one compact place changed: something is gone, new or drawn wrong there.
+  const spotChanged = worstSpot !== null && worstSpot.percent > spotLimit;
+  const visual = !hasPictures ? "not compared" : worstVisual <= visualLimit && !spotChanged ? "same" : "changed";
   const unseen = hasPictures ? null : whyNoPictures(a, b, baseLabel, newLabel, stations);
   // The window size is compared too when both runs have one: under stretch mode canvas_items or viewport the
   // resolution (the visible rect) is the base size at any window size.
   const win = (r) => (Array.isArray(r.window) && r.window.length === 2 && r.window.every((v) => Number.isInteger(v) && v > 0) ? r.window.join("x") : null);
   const sameWindow = !win(a) || !win(b) || win(a) === win(b);
-  const sameSetup = a.renderer === b.renderer && JSON.stringify(a.resolution) === JSON.stringify(b.resolution) && sameWindow && a.adapter === b.adapter;
+  const sameSetup = probeCost(a) === probeCost(b) && a.renderer === b.renderer && JSON.stringify(a.resolution) === JSON.stringify(b.resolution) && sameWindow && a.adapter === b.adapter;
   const warnings = [];
   const shown = (v) => (v === undefined || v === null ? "unknown" : Array.isArray(v) ? v.join("x") : String(v));
   const differs = [];
@@ -854,11 +941,15 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
   if (a.renderer !== b.renderer) differs.push({ what: "renderer", baseline: shown(a.renderer), run: shown(b.renderer) });
   if (JSON.stringify(a.resolution) !== JSON.stringify(b.resolution)) differs.push({ what: "resolution", baseline: shown(a.resolution), run: shown(b.resolution) });
   if (!sameWindow) differs.push({ what: "window size", baseline: win(a), run: win(b) });
+  // The probe of 0.5 and before walked the whole tree every frame (1.8 ms in a tree of 4000 nodes), which is in its
+  // frame times: against a run of the probe since then, that would look like a win.
+  if (probeCost(a) !== probeCost(b)) differs.push({ what: "probe", baseline: `version ${shown(a.version)}`, run: `version ${shown(b.version)}` });
   const differsText = differs.map((d) => `${d.what} (${d.baseline} and ${d.run})`).join(", ");
   const notComparable = differs.length > 0 && !allowDifferentHardware;
-  if (!sameSetup) warnings.push(`The two runs differ in renderer, resolution, window size or GPU: the numbers are not comparable.${differsText ? ` They differ in ${differsText}.` : ""}${allowDifferentHardware ? " Judged anyway (allow_different_hardware)." : ""}`);
+  if (!sameSetup) warnings.push(`The two runs differ in renderer, resolution, window size, GPU or probe: the numbers are not comparable.${differsText ? ` They differ in ${differsText}.` : ""}${allowDifferentHardware ? " Judged anyway (allow_different_hardware)." : ""}`);
   if (a.mode && b.mode && a.mode !== b.mode) warnings.push(`The two runs differ in mode (${a.mode} and ${b.mode}): they measured different things, so the numbers are not comparable. Measure again in the baseline's mode.`);
   if (/llvmpipe|lavapipe|swiftshader/i.test(String(b.adapter))) warnings.push("Software renderer: frame times show CPU-side and relative cost, not what a GPU will do. Draw calls, primitives, nodes and memory are exact.");
+  if (spotChanged && worstVisual <= visualLimit) warnings.push(`One place in the picture of station ${worstSpot.station} changed (${worstSpot.percent}% of it, pixels ${worstSpot.box.slice(0, 2).join(",")} to ${worstSpot.box.slice(2).join(",")}), although the whole picture changed by only ${worstVisual}%: something appeared, vanished or is drawn differently there. Look at both screenshots.`);
   if (unseen) warnings.push(`Picture not compared: ${unseen}. To check that the picture stayed the same, measure both runs in stations mode with a display (not headless).`);
   return {
     baseline: baseLabel,
@@ -866,7 +957,8 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
     performance,
     visual,
     worst_picture_change_percent: hasPictures ? worstVisual : null,
-    verdict: notComparable ? `not comparable: the runs differ in ${differsText}. Measure both on the same GPU, renderer and resolution, or pass allow_different_hardware (--allow-different-hardware) to judge them anyway` : verdictOf({ performance, visual, speed, hitches: rows.find((r) => r.metric === "hitches"), unseen }),
+    ...(worstSpot ? { worst_spot: worstSpot } : {}),
+    verdict: notComparable ? `not comparable: the runs differ in ${differsText}. Measure both with the same GPU, renderer, resolution and probe, or pass allow_different_hardware (--allow-different-hardware) to judge them anyway` : verdictOf({ performance, visual, speed, hitches: rows.find((r) => r.metric === "hitches"), unseen }),
     ...(differs.length ? { comparable: !notComparable, differs } : {}),
     frame: frameMoves(a, b, boundA, boundB, { noise, frameVerdict: speed.find((r) => r.metric === "frame_ms p50")?.verdict }),
     metrics: rows,

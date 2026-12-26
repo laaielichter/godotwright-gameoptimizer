@@ -144,7 +144,7 @@ func load_manifest(path: String) -> bool:
 			chunk = old
 			previous.erase(id)
 		else:
-			chunk = {"id": id, "state": UNLOADED, "node": null, "lod_node": null, "lod_state": UNLOADED, "wanted": false,
+			chunk = {"id": id, "state": UNLOADED, "node": null, "lod_node": null, "lod_state": UNLOADED, "wanted": false, "leaving": false,
 					"priority": 0.0, "task": -1, "built": null, "lod_scene": ""}
 		var lod_scene := str(data.get("lod_scene", ""))
 		if chunk["lod_scene"] != lod_scene:
@@ -361,7 +361,7 @@ func _complete(chunk: Dictionary) -> void:
 			if job["chunk"] == chunk:
 				var rest: Array[Node] = job["children"]
 				for index: int in range(int(job["at"]), rest.size()):
-					(chunk["node"] as Node).add_child(rest[index])
+					_attach_child(chunk["node"], rest[index])
 		_attaching = _attaching.filter(func(job: Dictionary) -> bool: return job["chunk"] != chunk)
 		_finish_chunk(chunk)
 		return
@@ -473,7 +473,7 @@ func _scan_around(source: Dictionary, point: Vector3) -> void:
 				if _distance(box, point, flat) > reach:
 					continue
 				_cells[id] = {"id": id, "state": UNLOADED, "node": null, "lod_node": null, "lod_state": UNLOADED,
-						"wanted": false, "priority": 0.0, "task": -1, "built": null, "scene": "", "lod_scene": "",
+						"wanted": false, "leaving": false, "priority": 0.0, "task": -1, "built": null, "scene": "", "lod_scene": "",
 						"lod_radius": 0.0, "aabb": box, "load_radius": source["load_radius"],
 						"unload_radius": source["unload_radius"], "flat": flat, "source": source["name"], "src": source,
 						"cell": cell, "corner": corner}
@@ -544,17 +544,26 @@ func _want(chunk: Dictionary, focus: Vector3, ahead: Vector3) -> void:
 	chunk["priority"] = near * 0.5 + near_ahead * 0.5
 	if wanted and state == UNLOADED and (chunk["scene"] != "" or chunk.has("src")):
 		_queue.append(chunk)
-	elif not wanted and state == LOADED:
+	# A chunk that goes out of range stays until its stand-in is in the tree: freed first, everything in it would
+	# blink out and come back as the stand-in some frames later.
+	var leaving: bool = not wanted and state == LOADED and _stands_in(chunk, near)
+	chunk["leaving"] = leaving
+	if not wanted and state == LOADED and (not leaving or chunk["lod_state"] == LOADED):
 		_unload(chunk)
 	_update_lod(chunk, near)
+
+
+## Whether the chunk's stand-in is to be shown from here when the chunk itself is not loaded.
+func _stands_in(chunk: Dictionary, near: float) -> bool:
+	var radius: float = chunk["lod_radius"]
+	return chunk["lod_scene"] != "" and (radius <= 0.0 or near <= radius)
 
 
 func _update_lod(chunk: Dictionary, near: float) -> void:
 	if chunk["lod_scene"] == "":
 		return
 	var lod_state: int = chunk["lod_state"]
-	var radius: float = chunk["lod_radius"]
-	var show: bool = chunk["state"] != LOADED and (radius <= 0.0 or near <= radius)
+	var show: bool = (chunk["state"] != LOADED or chunk["leaving"]) and _stands_in(chunk, near)
 	# The stand-in stays until the real chunk is fully in the tree, so nothing pops out and in.
 	if show and lod_state == UNLOADED:
 		if ResourceLoader.load_threaded_request(chunk["lod_scene"], "PackedScene") == OK:
@@ -632,7 +641,10 @@ func _poll_loads() -> void:
 			chunk["lod_scene"] = ""
 			continue
 		var packed := ResourceLoader.load_threaded_get(chunk["lod_scene"]) as PackedScene
-		if packed == null or chunk["state"] == LOADED:
+		if packed == null:
+			chunk["lod_scene"] = ""
+			continue
+		if chunk["state"] == LOADED and not chunk["leaving"]:
 			continue
 		var node := packed.instantiate()
 		node.name = str(chunk["id"]) + "_lod"
@@ -795,7 +807,7 @@ func _drop_chunk(chunk: Dictionary) -> void:
 					for index: int in range(int(job["at"]), rest.size()):
 						# A cell goes back to its release in one piece.
 						if whole:
-							(root as Node).add_child(rest[index])
+							_attach_child(root, rest[index])
 						else:
 							_freeing.append(rest[index])
 			_attaching = _attaching.filter(func(job: Dictionary) -> bool: return job["chunk"] != chunk)
@@ -849,6 +861,28 @@ func _discard(chunk: Dictionary, node: Variant) -> void:
 		_freeing.append(node)
 
 
+## Puts a child of a chunk back under its root. It still has the root as its owner, which a debug build of Godot
+## 4.7 and newer warns about for every node (with a backtrace in the log, in the middle of the frame). A child without
+## scripts cannot look anything up by its owner while it enters, so its owner is set after; one with a script keeps
+## it, because its _ready may use %UniqueName.
+func _attach_child(root: Node, child: Node) -> void:
+	var owned := child.owner == root and _scriptless(child)
+	if owned:
+		child.owner = null
+	root.add_child(child)
+	if owned:
+		child.owner = root
+
+
+func _scriptless(node: Node) -> bool:
+	if node.get_script() != null:
+		return false
+	for child: Node in node.get_children():
+		if not _scriptless(child):
+			return false
+	return true
+
+
 func _spend_budget() -> void:
 	if _attaching.is_empty() and _freeing.is_empty():
 		return
@@ -861,7 +895,7 @@ func _spend_budget() -> void:
 		var root: Node = chunk["node"]
 		var at: int = job["at"]
 		while at < children.size():
-			root.add_child(children[at])
+			_attach_child(root, children[at])
 			at += 1
 			if Time.get_ticks_usec() - start >= budget:
 				break
