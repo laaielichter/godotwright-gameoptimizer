@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### New tools
+
+- `optimizer_stutter` (`stutter`): the cause of every hitch in a benchmark run, from the time of each part of that frame
+  and what changed in it, with how sure that is; `unknown` when no measured part explains it. Also p99.9, the 1% and
+  0.1% lows, the frames that missed each budget from 30 to 240 fps, and hitches that come back on a timer.
+- `optimizer_popin` (`popin`): flies through the running game and lists every object that appears or vanishes in view,
+  why, and what to change, and compares two flights. It follows objects with the engine's visibility rules, so it needs
+  no display.
+- `optimizer_startup` (`startup`): the engine, the autoloads, the main scene, the first picture, streaming and every
+  scene change, timed over several launches.
+
+### Fixed
+
+- GOStreamer: a chunk that went out of range was freed before its stand-in was there, so everything in it blinked out
+  and came back as the stand-in. It now stays until the stand-in is in the tree. On a backwards flight of 420 m through
+  a small demo world (headless, Godot 4.7.2) `popin` counted 1072 and 1074 changes in view before (two runs) and 0 after. Games that have
+  the kit get this with `fix install`.
+- GOStreamer: attaching a chunk no longer makes a debug build of Godot 4.7 and newer print a warning with a backtrace
+  for every node.
+- `bench`: the probe walked the whole tree every frame, which was in the frame times it reported. In a tree of 4,171
+  nodes the probe's own work went from about 1.8 ms to 0.03 ms per frame (headless, Godot 4.7.2). Runs of the old probe
+  are "not comparable" with new ones: measure the baseline again.
+- `bench` no longer leaves an empty `addons` folder in a project that had none.
+
+### Changed
+
 - `audit`: `script/whole-tree-search` now also reports one or two places, when the search runs again and again and its
   result is thrown away, such as a helper that looks for the sun twice per second. Behind a timer that is still a
   hitch at every run. Such places are marked `repeats` in the evidence.

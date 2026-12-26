@@ -87,7 +87,8 @@ test("GOProbe: route positions are world positions, written through the game's G
   const file = join(KIT, "go_probe.gd");
   // Found by its methods (GOStreamer has get_origin_offset() too, not local_position()), in the camera's viewport.
   const find = body(file, "_find_origin");
-  for (const m of ["get_origin_offset", "local_position", "register_root"]) assert.match(find, new RegExp(`has_method\\(&"${m}"\\)`));
+  assert.match(find, /_known_origins = _in_tree\(_known_origins\)/);
+  for (const m of ["get_origin_offset", "local_position", "register_root"]) assert.match(body(file, "_note_node"), new RegExp(`has_method\\(&"${m}"\\)`));
   assert.match(find, /get_viewport\(\) == viewport/);
   // Every write of the camera's position takes the shifts off, and so does the point it looks at.
   const writes = lines(file).filter((l) => /_camera\.global_position\s*=/.test(l.text));

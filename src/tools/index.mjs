@@ -13,5 +13,8 @@ import { TOOLS as SIZE } from "./size.mjs";
 import { TOOLS as DOCTOR } from "./doctor.mjs";
 import { TOOLS as PLAN } from "./plan.mjs";
 import { TOOLS as EXPERIMENT } from "./experiment.mjs";
+import { TOOLS as STUTTER } from "./stutter.mjs";
+import { TOOLS as POPIN } from "./popin.mjs";
+import { TOOLS as STARTUP } from "./startup.mjs";
 
-export const EXTRA_TOOLS = [...STATUS, ...HISTORY, ...REPORT, ...CHECK, ...UNUSED, ...SIZE, ...DOCTOR, ...PLAN, ...EXPERIMENT];
+export const EXTRA_TOOLS = [...STATUS, ...HISTORY, ...REPORT, ...CHECK, ...UNUSED, ...SIZE, ...DOCTOR, ...PLAN, ...EXPERIMENT, ...STUTTER, ...POPIN, ...STARTUP];

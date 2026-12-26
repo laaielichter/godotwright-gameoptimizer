@@ -407,7 +407,7 @@ const TABLES_43 = {
     GPUParticles3D GeometryInstance3D Image ImageTexture JSON Label3D Light3D MainLoop Material Mesh MeshInstance3D
     MultiMesh MultiMeshInstance3D Mutex Node Node3D NodePath OS Object OmniLight3D PackedByteArray PackedColorArray
     PackedFloat32Array PackedInt32Array PackedScene PackedStringArray PackedVector2Array PackedVector3Array
-    Performance PlaneMesh PrimitiveMesh ProjectSettings QuadMesh Quaternion RID Rect2 Rect2i RefCounted
+    Performance Plane PlaneMesh PrimitiveMesh ProjectSettings QuadMesh Quaternion RID Rect2 Rect2i RefCounted
     ReflectionProbe RenderingDevice RenderingServer Resource ResourceLoader SceneTree Script Shader ShaderMaterial
     Shape3D Signal SpotLight3D Sprite3D SpriteBase3D StandardMaterial3D String StringName SubViewport SurfaceTool
     Texture Texture2D Thread Time Timer Transform2D Transform3D Vector2 Vector2i Vector3 Vector3i Vector4 Viewport
@@ -830,6 +830,7 @@ const API = apiFile ? loadApi(apiFile) : null;
 const SCAN_API = API ?? liteApi();
 const scans = gdFiles().map((file) => ({ file, rel: relative(ROOT, file), text: readFileSync(file, "utf8"), ...scanUses(SCAN_API, file) }));
 const kitClassNames = new Map(); // class_name -> file
+const innerClasses = new Set(scans.flatMap((s) => [...s.text.matchAll(/^class\s+(\w+)/gm)].map((m) => m[1])));
 for (const s of scans) {
   const m = /^class_name\s+(\w+)/m.exec(s.text);
   if (m) kitClassNames.set(m[1], s.rel);
@@ -847,7 +848,7 @@ test("every engine class, member, constant and project setting the kit names exi
   const bad = [];
   for (const s of scans) {
     for (const u of s.uses) if (!u.found) bad.push(`${u.at}: ${u.cls}.${u.name}`);
-    for (const t of s.types) if (!API.classes.has(t.name) && !GLOBAL_ENUMS.has(t.name) && !kitClassNames.has(t.name)) bad.push(`${t.at}: type ${t.name}`);
+    for (const t of s.types) if (!API.classes.has(t.name) && !GLOBAL_ENUMS.has(t.name) && !kitClassNames.has(t.name) && !innerClasses.has(t.name)) bad.push(`${t.at}: type ${t.name}`);
     for (const path of s.settings) if (!API.settings.has(path)) bad.push(`${s.rel}: project setting ${path}`);
   }
   assert.deepEqual(bad, [], `not in Godot ${API.version}`);
@@ -862,7 +863,7 @@ test("nothing the kit names directly is newer than Godot 4.3", () => {
       const by = addedAfter43(u.cls, u.name);
       if (by) newer.push(`${u.at}: ${u.cls}.${u.name} (${by}, after 4.3)`);
     }
-    for (const t of s.types) if (!CHECKED_43.has(t.name) && !GLOBAL_ENUMS.has(t.name) && !kitClassNames.has(t.name)) unchecked.add(t.name);
+    for (const t of s.types) if (!CHECKED_43.has(t.name) && !GLOBAL_ENUMS.has(t.name) && !kitClassNames.has(t.name) && !innerClasses.has(t.name)) unchecked.add(t.name);
     for (const path of s.settings) if (addedAfter43("ProjectSettings", path)) newer.push(`${s.rel}: project setting ${path} (after 4.3)`);
   }
   assert.deepEqual(newer, [], "use these through a guard (has_method + call, ClassDB.class_has_*, `in` + set/get), or not at all");

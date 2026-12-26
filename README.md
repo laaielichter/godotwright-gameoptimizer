@@ -170,6 +170,8 @@ machine (a live run stores them), so the same loop runs without Godot, in a cont
 samples as an artifact. Over MCP the new prompt `prove-fixes` walks an agent through it. The whole guide, with the
 statistics and the verdicts: [docs/experiments.md](docs/experiments.md).
 
+Hitches, pop-in and the start of the game are measured by tools of their own: [docs/feel.md](docs/feel.md).
+
 0.4.0 brought `size` (what the build weighs, from the project or a `.pck`, with size budgets), 29 audit rules, JUnit
 XML, GitHub annotations and a job summary from `check`, `history --trend` and the `regression_percent_max` budget,
 `plan`, `doctor`, `report --format html`, the `animation` fix and `fix textures --fit-display`. 0.3.0 brought the
@@ -288,7 +290,7 @@ without measured budgets and every fix work without Godot.
 
 ## Tools
 
-Twenty tools. Each is also a CLI command (`gameoptimizer <command> --json`); `gameoptimizer tools` prints their
+Twenty-three tools. Each is also a CLI command (`gameoptimizer <command> --json`); `gameoptimizer tools` prints their
 input schemas.
 
 | Tool | CLI | What it does |
@@ -304,6 +306,9 @@ input schemas.
 | `optimizer_bench` | `bench` | Runs the game with the probe: percentiles, hitches with position and cause, monitors, draw calls per pass, screenshots, and what bounds the frame at each station. `stations` or `fly`. |
 | `optimizer_compare` | `compare <run>` | Baseline against a run, per metric, per station and per screenshot, and which part of the frame the fix moved. Exit code 1 on a regression. Runs on another GPU, renderer or resolution get the verdict "not comparable" (exit code 1) unless `allow_different_hardware` is set; a report without frame data is refused. |
 | `optimizer_experiment` | `experiment` | The loop with proof: copies the project, applies fixes one at a time (`--fixes`, default the plan), measures each state `--runs` times and keeps a fix only when a metric is significantly better and none is worse (median, Hodges-Lehmann interval, exact Mann-Whitney p, run-to-run noise); the rest is undone on the copy. Returns the evidence per fix and the calls that apply what was kept. `--samples` replays recorded runs without Godot. `--action judge` gives the same verdict for any two groups of runs (exit code 1 on a regression), `--action measure` records a set, `--action status` lists experiments. See [Experiments](docs/experiments.md). |
+| `optimizer_stutter` | `stutter` | Reads a benchmark run frame by frame: p50 to p99.9, 1% and 0.1% lows, missed frames per budget (30 to 240 fps), and the cause of every hitch (script, physics, spawning, loading, shader compile, upload, GPU, ...) with how sure that is, or `unknown`. Finds hitches that come back on a timer. `--run`, `--fps`, `--limit`. |
+| `optimizer_popin` | `popin` | Flies through the running game and lists every object that appears or vanishes in view: what, how large, where, why and what to change. LODs, stand-ins, fades and hidden objects do not count. Needs no display. `--speed`, `--seconds`, `--route`, `--baseline`. Exit code 1 when there is more pop-in than in the baseline. |
+| `optimizer_startup` | `startup` | Launches the game `--runs` times and times each phase of its start: engine, autoloads, main scene, first picture, streaming, and every scene change. `--until-scene` waits for one. With `--baseline` it says better or worse only when the launches prove it. |
 | `optimizer_history` | `history` | Every benchmark run, oldest first, with its git commit and the change of p50, p99, draw calls and video memory against the baseline. `--trend` adds, per metric, the slope over the last `--last` runs measured alike, the best and worst run, and the run (and commit) where it jumped. |
 | `optimizer_check` | `check` | The budgets in `gameoptimizer.json`, pass or fail, with a findings baseline and SARIF. Exit code 1 on a fail. See [In CI](#in-ci). |
 | `optimizer_report` | `report` | One Markdown page for a pull request: the audit, the fixes, the runs and the last comparison. `--write` saves `.gameoptimizer/report.md`. `--format html` gives one self-contained page instead (no network requests, light and dark): a sortable findings table, the cost map as a heat map, a sparkline of the runs and the latest screenshots. |

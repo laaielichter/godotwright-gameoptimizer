@@ -42,6 +42,10 @@ regression (the rest is undone on the copy; your project is not changed). Apply 
 with `set: "before"`, change one thing, `set: "after"`, then `action: "judge"`. A verdict of "no significant change"
 means take it back or measure more runs, never "keep it anyway". See `docs/experiments.md`.
 
+What an average hides: `optimizer_stutter` gives the cause of every hitch of a run (bench in `mode: "fly"` with 1000
+frames or more), `optimizer_popin` what appears or vanishes in view on a flight at the player's speed, and
+`optimizer_startup` the phases of the start. See `docs/feel.md`.
+
 A world that is built from code (or a game that only exists as a `.pck`) has no scene file for the audit to read.
 Use `optimizer_census` (with `pack` for a .pck): it runs the game and counts the live tree, and its findings name
 the script that built the nodes. `optimizer_fix {fix: "policy"}` applies the culling rules at run time. To stream
@@ -125,6 +129,10 @@ Node 20 or newer, ESM, zero runtime dependencies, no build step: `npx github:...
   detectable effect), without random numbers. `src/experiment.mjs`: the experiment loop (the copy, sample sets,
   `judgeSets`, replay, the evidence report); `src/tools/experiment.mjs` is its tool. Fixes on the copy go through
   `optimizer_fix` and are undone through the journal.
+- `src/stutter.mjs`: frame time statistics and the cause of a hitch, from the `series` of a report (pure reading).
+  `src/popin.mjs`: runs `runtime/tools/go_popin.gd` (a SceneTree script with no dependencies) and groups its events.
+  `src/startup.mjs`: launches through `bench()` with `startup` (reports in `.gameoptimizer/startup/`), the probe's
+  marks and the engine's `--benchmark-file`. The fixtures with known hitches, pop-in and phases are in `test/godot/`.
 - `src/fix/`: the fixes (`settings.mjs` also holds the .import edits, `scene.mjs` lights, ranges and instancing,
   `partition.mjs`, `install.mjs`, `audio.mjs` WAV compression in .import files, `physics.mjs` interpolation and the
   step cap in project.godot, `export.mjs` the shader baker and script export mode in export_presets.cfg, `origin.mjs`

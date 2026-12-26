@@ -3,7 +3,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Project } from "../project.mjs";
-import { loadReport } from "../bench.mjs";
+import { loadReport, probeCost } from "../bench.mjs";
 import { trend, trendText, customMonitors } from "../trend.mjs";
 import { intInput } from "../inputs.mjs";
 
@@ -41,7 +41,7 @@ export const DELTAS = [
   ["video memory MB (max)", (r) => r.monitors?.video_mem_mb?.max],
 ];
 
-const setup = (r) => JSON.stringify([r.renderer, r.resolution, r.adapter]);
+const setup = (r) => JSON.stringify([r.renderer, r.resolution, r.adapter, probeCost(r)]);
 
 function row(run, base) {
   if (!run.report) return { label: run.label, time: run.time, error: run.error };
@@ -87,7 +87,7 @@ export function history(project, { baseline = "baseline", withTrend = false, las
   const rows = runs.map((r) => row(r, base));
   const warnings = [];
   if (runs.length && !base) warnings.push(`No readable run labelled "${baseline}": changes against the baseline are left out.`);
-  if (rows.some((r) => r.comparable === false)) warnings.push("Runs marked comparable: false differ from the baseline in renderer, resolution or GPU: their changes are not a fair comparison.");
+  if (rows.some((r) => r.comparable === false)) warnings.push("Runs marked comparable: false differ from the baseline in renderer, resolution, GPU or probe version: their changes are not a fair comparison.");
   return { baseline: base ? baseline : null, runs: rows, ...(withTrend ? { trend: trend(runs, { last, noise }) } : {}), ...(warnings.length ? { warnings } : {}) };
 }
 
