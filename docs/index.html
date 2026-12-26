@@ -403,7 +403,7 @@ npx -y github:laaielichter/godotwright-gameoptimizer fix ranges ./world --scene 
 </div></section>
 
 <section id="tools"><div class="wrap">
-  <h2>25 tools</h2>
+  <h2>26 tools</h2>
   <p class="sub">Every tool is both an MCP tool and a CLI command with <code>--json</code>. Run <code>gameoptimizer tools</code> for their input schemas.</p>
   <div class="scroll"><table>
     <thead><tr><th scope="col">Tool</th><th scope="col">CLI</th><th scope="col">What it does</th></tr></thead>
@@ -431,6 +431,7 @@ npx -y github:laaielichter/godotwright-gameoptimizer fix ranges ./world --scene 
     <tr><td><code>optimizer_startup</code><span class="tag-new">new</span></td><td><code>startup</code></td><td>Times each phase of the start over several launches: autoloads, main scene, first picture, streaming.</td></tr>
     <tr><td><code>optimizer_heatmap</code><span class="tag-new">new</span></td><td><code>heatmap</code></td><td>Frame times, hitches, draw calls, memory and pop-in per cell of the world, beside the prediction.</td></tr>
     <tr><td><code>optimizer_bisect</code><span class="tag-new">new</span></td><td><code>bisect</code></td><td>Finds the commit that made the game slower, in a clone of its own, and only with proof.</td></tr>
+    <tr><td><code>optimizer_scale</code><span class="tag-new">new</span></td><td><code>scale</code></td><td>How many nodes, meshes, instances and bodies this machine handles in a frame, up to a million.</td></tr>
     <tr><td><code>optimizer_census</code></td><td><code>census</code></td><td>Runs a scene (or a <code>.pck</code>), counts the live tree, names the script that built it.</td></tr>
     <tr><td><code>optimizer_import</code></td><td><code>import</code></td><td>Godot's import, also on machines without a GPU.</td></tr>
     </tbody>

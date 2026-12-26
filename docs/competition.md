@@ -12,7 +12,7 @@ welcome as an issue.
 | [Tracy with Godot](https://docs.godotengine.org/en/4.6/engine_details/development/profiling/tracy.html) | A Godot built with `profiler=tracy` | A timeline of engine events, and sampling | By hand | No | See the project |
 | [Render Lens 2.0](https://godotengine.org/asset-library/asset/5527) | Addon, Godot 4.4+ | Frame percentiles, GPU pass times (Forward+, Mobile), script profiles, stutter, video memory, compiles; 703 rules with sources | Yes: MCP server in the editor, 18 tools | Tries a change in the running game and reports the saving against the noise; keeping or undoing it is not stated | MIT |
 | [Sentry for Godot 2.4](https://blog.sentry.io/godot-performance-metrics-xo/) | SDK in the game, data goes to Sentry | Frame time, draw calls, memory, network from real players, linked to traces | Yes, through Sentry's MCP server | No | See the project |
-| **GameOptimizer** | Command line and MCP, no editor needed | Audit without Godot; percentiles, what bounds the frame, the cause of hitches, pop-in, start-up phases | Yes: 25 tools, JSON | Yes: every fix has a dry run and an undo that restores every byte, and is kept only when measured | MIT |
+| **GameOptimizer** | Command line and MCP, no editor needed | Audit without Godot; percentiles, what bounds the frame, the cause of hitches, pop-in, start-up phases | Yes: 26 tools, JSON | Yes: every fix has a dry run and an undo that restores every byte, and is kept only when measured | MIT |
 
 Where others are ahead: Tracy and the Visual Profiler look deeper into one frame than the probe here, which times the
 frame in five parts. Render Lens reports GPU time per pass; this project reports GPU time per viewport and draw calls

@@ -401,18 +401,18 @@ export function scanUses(api, file) {
 // the names an ancestor's list has that the class itself already had in 4.3.
 // prettier-ignore
 const TABLES_43 = {
-  classes: `AABB Area3D Array ArrayMesh BaseMaterial3D Basis BoxMesh CPUParticles3D CSGShape3D Callable Camera3D CanvasItem
-    ClassDB CollisionObject3D CollisionShape3D Color CompressedTexture2D ConcavePolygonShape3D ConfigFile Control
-    Decal Dictionary DirAccess DirectionalLight3D DisplayServer EditorPlugin Engine Environment FileAccess GDScript
-    GPUParticles3D GeometryInstance3D Image ImageTexture ImporterMesh JSON Label3D Light3D MainLoop Material Mesh
-    MeshInstance3D MultiMesh MultiMeshInstance3D Mutex Node Node3D NodePath OS Object OmniLight3D PackedByteArray
-    PackedColorArray PackedFloat32Array PackedInt32Array PackedScene PackedStringArray PackedVector2Array
-    PackedVector3Array Performance Plane PlaneMesh PrimitiveMesh ProjectSettings QuadMesh Quaternion RID Rect2
-    Rect2i RefCounted ReflectionProbe RenderingDevice RenderingServer Resource ResourceLoader ResourceSaver
-    SceneTree Script Shader ShaderMaterial Shape3D Signal SpotLight3D Sprite3D SpriteBase3D StandardMaterial3D
-    String StringName SubViewport SurfaceTool Texture Texture2D Thread Time Timer Transform2D Transform3D Vector2
-    Vector2i Vector3 Vector3i Vector4 Viewport ViewportTexture VisualInstance3D Window WorkerThreadPool World3D
-    WorldEnvironment bool float int`,
+  classes: `AABB Area3D Array ArrayMesh BaseMaterial3D Basis BoxMesh BoxShape3D CPUParticles3D CSGShape3D Callable Camera3D
+    CanvasItem ClassDB CollisionObject3D CollisionShape3D Color CompressedTexture2D ConcavePolygonShape3D ConfigFile
+    Control Decal Dictionary DirAccess DirectionalLight3D DisplayServer EditorPlugin Engine Environment FileAccess
+    GDScript GPUParticles3D GeometryInstance3D Image ImageTexture ImporterMesh JSON Label3D Light3D MainLoop
+    Material Mesh MeshInstance3D MultiMesh MultiMeshInstance3D Mutex Node Node3D NodePath OS Object OmniLight3D
+    PackedByteArray PackedColorArray PackedFloat32Array PackedInt32Array PackedScene PackedStringArray
+    PackedVector2Array PackedVector3Array Performance Plane PlaneMesh PrimitiveMesh ProjectSettings QuadMesh
+    Quaternion RID Rect2 Rect2i RefCounted ReflectionProbe RenderingDevice RenderingServer Resource ResourceLoader
+    ResourceSaver SceneTree Script Shader ShaderMaterial Shape3D Signal SpotLight3D Sprite3D SpriteBase3D
+    StandardMaterial3D String StringName SubViewport SurfaceTool Texture Texture2D Thread Time Timer Transform2D
+    Transform3D Vector2 Vector2i Vector3 Vector3i Vector4 Viewport ViewportTexture VisualInstance3D Window
+    WorkerThreadPool World3D WorldEnvironment bool float int`,
   inherits: {"Area3D":"CollisionObject3D","ArrayMesh":"Mesh","BaseMaterial3D":"Material","BoxMesh":"PrimitiveMesh","CPUParticles3D":"GeometryInstance3D","CSGShape3D":"GeometryInstance3D","Camera3D":"Node3D","CanvasItem":"Node","ClassDB":"Object","CollisionObject3D":"Node3D","CollisionShape3D":"Node3D","CompressedTexture2D":"Texture2D","ConcavePolygonShape3D":"Shape3D","ConfigFile":"RefCounted","Control":"CanvasItem","Decal":"VisualInstance3D","DirAccess":"RefCounted","DirectionalLight3D":"Light3D","DisplayServer":"Object","EditorPlugin":"Node","Engine":"Object","Environment":"Resource","FileAccess":"RefCounted","GDScript":"Script","GPUParticles3D":"GeometryInstance3D","GeometryInstance3D":"VisualInstance3D","Image":"Resource","ImageTexture":"Texture2D","JSON":"Resource","Label3D":"GeometryInstance3D","Light3D":"VisualInstance3D","MainLoop":"Object","Material":"Resource","Mesh":"Resource","MeshInstance3D":"GeometryInstance3D","MultiMesh":"Resource","MultiMeshInstance3D":"GeometryInstance3D","Mutex":"RefCounted","Node":"Object","Node3D":"Node","OS":"Object","OmniLight3D":"Light3D","PackedScene":"Resource","Performance":"Object","PlaneMesh":"PrimitiveMesh","PrimitiveMesh":"Mesh","ProjectSettings":"Object","QuadMesh":"PlaneMesh","RefCounted":"Object","ReflectionProbe":"VisualInstance3D","RenderingDevice":"Object","RenderingServer":"Object","Resource":"RefCounted","ResourceLoader":"Object","SceneTree":"MainLoop","Script":"Resource","Shader":"Resource","ShaderMaterial":"Material","Shape3D":"Resource","SpotLight3D":"Light3D","Sprite3D":"SpriteBase3D","SpriteBase3D":"GeometryInstance3D","StandardMaterial3D":"BaseMaterial3D","SubViewport":"Viewport","SurfaceTool":"RefCounted","Texture":"Resource","Texture2D":"Texture","Thread":"RefCounted","Time":"Object","Timer":"Node","Viewport":"Node","ViewportTexture":"Texture2D","VisualInstance3D":"Node3D","Window":"Viewport","WorkerThreadPool":"Object","World3D":"Resource","WorldEnvironment":"Node"},
   own: {
     Array: `duplicate_deep find_custom get rfind_custom set`,
