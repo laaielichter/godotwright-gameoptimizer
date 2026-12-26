@@ -43,6 +43,8 @@
   now a changed picture. Two runs of the same demo, and the `ranges` and `lights` fixes on it, stay "same".
 - CI: one of the two macOS jobs runs on an Intel Mac, so both processor types are tested and fewer jobs wait for the
   arm64 machines, which GitHub often had none of.
+- `<command> --help` prints that command's options, built from the same descriptions the agents read, and
+  `explain <unknown topic>` is an error that suggests the topic you meant. Thanks to @ZiadtahaM for both (#14, #15).
 - `audit`: `script/whole-tree-search` now also reports one or two places, when the search runs again and again and its
   result is thrown away, such as a helper that looks for the sun twice per second. Behind a timer that is still a
   hitch at every run. Such places are marked `repeats` in the evidence.
