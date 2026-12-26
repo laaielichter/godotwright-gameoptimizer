@@ -65,6 +65,8 @@ Rules of thumb:
 - After `install`, re-import once (`optimizer_bench` with `reimport: true`, or open the editor) before your own
   scripts name `GOStreamer`, `GOOrigin`, `GOPrewarm` or `GOLod`. The kit itself loads its scripts by path and runs
   without that import.
+- `hlod` needs `partition` first, an imported project and Godot. It changes how the far world looks (one colour per
+  material): keep it only on "improvement, picture unchanged" from stations with a wide view.
 - `origin` needs `install` first. After it, code that keeps world positions in variables (waypoints, spawn points,
   saves, network state) must listen to `GOOrigin.origin_shifted`, or use `world_position()` / `local_position()`.
   Measure with `mode: "fly"` before and after.
@@ -140,7 +142,8 @@ Node 20 or newer, ESM, zero runtime dependencies, no build step: `npx github:...
   only module that runs git (`git()`: no shell, no hooks), and only reads the user's repository: checkouts happen in a
   `--shared` clone under `.gameoptimizer/bisect/<name>/work`, which is removed at the end.
 - `src/fix/`: the fixes (`settings.mjs` also holds the .import edits, `scene.mjs` lights, ranges and instancing,
-  `partition.mjs`, `install.mjs`, `audio.mjs` WAV compression in .import files, `physics.mjs` interpolation and the
+  `partition.mjs`, `hlod.mjs` (runs `runtime/tools/go_hlod.gd` in a temporary folder, the only fix that is asynchronous),
+  `install.mjs`, `audio.mjs` WAV compression in .import files, `physics.mjs` interpolation and the
   step cap in project.godot, `export.mjs` the shader baker and script export mode in export_presets.cfg, `origin.mjs`
   GOOrigin under the world root, whose `hasOrigin()` keeps the far-from-origin rules quiet). Every fix writes through
   a `Transaction` (`src/journal.mjs`): dry run and undo come from there, never write files directly. The Transaction

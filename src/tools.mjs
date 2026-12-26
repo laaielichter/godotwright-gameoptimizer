@@ -8,6 +8,7 @@ import { Transaction, undo, journalEntries, UNDO_FORCE_PROP } from "./journal.mj
 import { fixSettings, fixTextures, fixLods } from "./fix/settings.mjs";
 import { fixLights, fixRanges, fixInstancing } from "./fix/scene.mjs";
 import { fixPartition } from "./fix/partition.mjs";
+import { fixHlod } from "./fix/hlod.mjs";
 import { fixInstall, fixPolicy } from "./fix/install.mjs";
 import { fixAudio } from "./fix/audio.mjs";
 import { fixExport } from "./fix/export.mjs";
@@ -41,7 +42,7 @@ function streamedScenes(project) {
     try {
       const j = JSON.parse(project.text(m) ?? "");
       if (typeof j?.source_scene === "string") sources.add(project.rel(j.source_scene));
-      for (const c of Array.isArray(j?.chunks) ? j.chunks : []) for (const k of ["scene", "lod_scene"]) if (typeof c?.[k] === "string") listed.add(project.rel(c[k]));
+      for (const c of Array.isArray(j?.chunks) ? j.chunks : []) for (const k of ["scene", "lod_scene", "lod_source"]) if (typeof c?.[k] === "string") listed.add(project.rel(c[k]));
     } catch {
       /* not a manifest we can read: its folder still holds chunks */
     }
@@ -116,6 +117,7 @@ const FIXES = {
   lights: { run: (p, tx, a) => fixLights(p, tx, { scene: a.scene, paraboloid: !!a.paraboloid }), needsScene: true, summary: "Distance fade for omni and spot lights." },
   ranges: { run: (p, tx, a) => fixRanges(p, tx, { scene: a.scene, pixels: a.pixels ?? 6, shadows: a.shadows !== false, fade: !!a.fade }), needsScene: true, summary: "Visibility ranges from each object's size; tiny objects stop casting shadows." },
   instancing: { run: (p, tx, a) => fixInstancing(p, tx, { scene: a.scene, cellSize: a.cell_size, minCount: a.min_count ?? 12, pixels: a.pixels ?? 6 }), needsScene: true, summary: "Repeated meshes become one MultiMesh per world cell." },
+  hlod: { run: (p, tx, a) => fixHlod(p, tx, { pixels: a.pixels ?? 1, godot: a.godot }), needsScene: false, summary: "The stand-ins of a partitioned world become one simplified mesh per chunk, one draw each (after partition; runs Godot)." },
   partition: { run: (p, tx, a) => fixPartition(p, tx, { scene: a.scene, cellSize: a.cell_size, loadRadius: a.load_radius, farRadius: a.far_radius, nodes: a.nodes, minChildren: a.min_children ?? 24, pixels: a.pixels ?? 6, far: a.far !== false, proxies: a.stand_ins !== false }), needsScene: true, summary: "Cuts the world scene into streamed chunk scenes with GOStreamer nodes." },
 };
 
@@ -334,7 +336,8 @@ export const TOOLS = [
         fix: { type: "string", enum: Object.keys(FIXES), description: "Which fix." },
         scene: sceneProp,
         dry_run: { type: "boolean", description: "Report what would change and write nothing." },
-        pixels: { type: "number", exclusiveMinimum: 0, maximum: 1080, description: "ranges, instancing, partition, policy: an object is dropped where it is smaller than this many pixels at 1080p (default 6; higher is more aggressive; above 0, at most 1080)." },
+        pixels: { type: "number", exclusiveMinimum: 0, maximum: 1080, description: "hlod: how far a silhouette may move, in pixels at 1080p where the stand-in is first seen (default 1). ranges, instancing, partition, policy: an object is dropped where it is smaller than this many pixels at 1080p (default 6; higher is more aggressive; above 0, at most 1080)." },
+        godot: { type: "string", description: "hlod: path of the Godot 4 binary (default: $GODOT, then PATH)." },
         cell_size: { type: "number", description: "instancing, partition: cell size in metres (default: from the size of the world)." },
         load_radius: { type: "number", exclusiveMinimum: 0, description: "partition: distance at which detail chunks load (default 2.5 cells)." },
         far_radius: { type: "number", exclusiveMinimum: 0, description: "partition: distance at which chunks of large objects load (default: as far as each is visible). Must be greater than load_radius." },
@@ -372,6 +375,9 @@ export const TOOLS = [
       if (def.needsScene) args.scene = pickScene(project, a.scene);
       const tx = new Transaction(project, a.fix, { dryRun: !!a.dry_run });
       const result = def.run(project, tx, args);
+      // A fix that runs Godot (hlod) answers later; every other one is done now.
+      return result instanceof Promise ? result.then(finish) : finish(result);
+      function finish(result) {
       // A fix that cannot run here (partition without the runtime kit) says why in result.error: that is a failed
       // call (isError over MCP, exit 2 on the CLI), not a success to measure. Nothing is committed.
       if (typeof result?.error === "string") throw new OptimizerError(result.error, "Nothing was written.");
@@ -380,6 +386,7 @@ export const TOOLS = [
       const none = !commit.changed.length && !commit.created.length && !commit.deleted.length;
       const next = none ? "Nothing to change: the project already has this fix. Take the next step of the plan." : a.dry_run ? "Run again without dry_run to apply." : "Measure: optimizer_bench, then optimizer_compare with your baseline.";
       return { fix: a.fix, ...(def.needsScene ? { scene: args.scene } : {}), dry_run: !!a.dry_run, result, files_changed: files(commit.changed), files_created: commit.created.length > 12 ? commit.created.length : commit.created, files_deleted: files(commit.deleted), ...(commit.journal ? { journal: commit.journal, undo: { tool: "optimizer_undo", args: { project: project.root, id: commit.journal } } } : {}), next };
+      }
     },
   },
   {

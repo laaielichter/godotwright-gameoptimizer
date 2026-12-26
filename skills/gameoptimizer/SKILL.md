@@ -57,6 +57,8 @@ What the averages hide has its own tools. `optimizer_bench {project, mode: "fly"
 `optimizer_popin {project, speed: 30}`: what appears or vanishes in view (use the player's real speed); after a
 change `optimizer_popin {project, label: "after", baseline: "popin"}`. `optimizer_startup {project}`: how long each
 phase of the start takes. A cause of `unknown` is an answer: do not name one yourself.
+After `partition`, `optimizer_fix {project, fix: "hlod"}` makes one light mesh of each far stand-in. Compare the pictures
+from places with a wide view, and fly `optimizer_popin` again.
 `optimizer_heatmap {project, run: "fly"}` shows where in the world the time goes, beside what the files predict.
 When the game became slower and nobody knows when: `optimizer_bisect {project, good: "<commit or tag>"}` finds the
 commit. It takes minutes per commit; `metric: "nodes", runs: 2, headless: true` is quick.

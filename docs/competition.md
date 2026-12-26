@@ -25,14 +25,14 @@ per pass. Sentry sees the machines of real players; this project sees the one it
 | [Unreal World Partition](https://dev.epicgames.com/documentation/en-us/unreal-engine/world-partition-hierarchical-level-of-detail-in-unreal-engine) | Cells around streaming sources | HLOD actors in six kinds, built offline; the unload of a cell waits 5 frames by default so that the HLOD is ready | Not looked up | Not stated | Unreal's |
 | [Open World Database](https://github.com/DigitallyTailored/Godot-Open-World-Database) | Batches with a time limit per frame; multiplayer | Not stated | Not stated | Not stated | MIT |
 | [Chunx](https://github.com/SlashScreen/chunx) | Chunks saved to disk, loaded around the camera | A larger radius per chunk size | Not stated | Not stated | MIT |
-| **GOStreamer** (this project) | Loader threads, attached within a time budget per frame; worlds built from code too | A stand-in per chunk, one MultiMesh per mesh | Yes | Yes, `optimizer_popin` | MIT |
+| **GOStreamer** (this project) | Loader threads, attached within a time budget per frame; worlds built from code too | A stand-in per chunk: one MultiMesh per mesh, or one simplified mesh after the `hlod` fix | Yes | Yes, `optimizer_popin` | MIT |
 
 Unreal delays the unload of a cell until its HLOD is ready. GOStreamer did not, and blinked (see
 [Hitches, pop-in and start-up](feel.md)); it now waits for the stand-in itself instead of a number of frames.
 
 Where others are ahead: Unreal can merge, simplify and approximate the geometry of a cell and bake its materials into
-one. The stand-ins here keep the original meshes, so they save nodes and culling, not triangles. Open World Database
-has multiplayer.
+one, in several kinds and with baked textures. The `hlod` fix here simplifies and joins too, but bakes one colour per
+material, not a texture. Open World Database has multiplayer.
 
 ## What a plugin can and cannot do in Godot
 

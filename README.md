@@ -301,7 +301,7 @@ input schemas.
 | `optimizer_census` | `census` | Starts a scene (project or `--pack game.pck`), lets it build, counts the live tree and reports findings. For worlds built from code. |
 | `optimizer_textures` | `textures` | GPU memory per texture, largest first. |
 | `optimizer_unused` | `unused` | Files nothing refers to, by folder with their size. Read-only; `--exclude-filter` gives the `export_presets.cfg` line that keeps them out of the build. |
-| `optimizer_fix` | `fix <name>` | `install`, `policy`, `settings`, `physics`, `export`, `textures`, `audio`, `lods`, `animation`, `lights`, `ranges`, `instancing`, `partition`, `origin`. `dry_run` supported. |
+| `optimizer_fix` | `fix <name>` | `install`, `policy`, `settings`, `physics`, `export`, `textures`, `audio`, `lods`, `animation`, `lights`, `ranges`, `instancing`, `partition`, `hlod`, `origin`. `dry_run` supported. |
 | `optimizer_undo` | `undo [id] [project]` | Takes a fix back: the latest entry, or the journal entry `id` (a whole number in the journal; anything else is an error). `--list` shows the journal. Refused when a later fix touched the same files or uses what this one created (undo that one first), or when a file the fix wrote was edited since (`--force` overwrites those edits). A refusal is an error (exit code 2, `isError` over MCP) that says why; nothing is undone. |
 | `optimizer_bench` | `bench` | Runs the game with the probe: percentiles, hitches with position and cause, monitors, draw calls per pass, screenshots, and what bounds the frame at each station. `stations` or `fly`. |
 | `optimizer_compare` | `compare <run>` | Baseline against a run, per metric, per station and per screenshot, and which part of the frame the fix moved. Exit code 1 on a regression. Runs on another GPU, renderer or resolution get the verdict "not comparable" (exit code 1) unless `allow_different_hardware` is set; a report without frame data is refused. A picture also counts as changed when one compact place in it changed (`spot_limit`, default 0.2% of the picture): an object that vanished. |
@@ -333,6 +333,7 @@ input schemas.
 | `animation` | `.import` files of animated models: the animation optimizer back on; with `compress` also animation compression (lossy, only on request). Re-import after (`reimport: true`). |
 | `lights`, `ranges` | Distance fade for lights (`paraboloid` for cheaper omni shadows); visibility ranges from each object's size (`pixels`), tiny shadow casters off. |
 | `instancing`, `partition` | Repeated meshes into one MultiMesh per cell; the world scene into streamed chunks with stand-ins (needs `install`). Structural: commit first. |
+| `hlod` | After `partition`: each stand-in becomes one simplified mesh with one colour per material, so a far chunk is one draw (`pixels`: how far a silhouette may move, default 1). Runs Godot. Cut-out, glass, shader and glowing parts stay as they are. |
 | `origin` | A GOOrigin node under the world scene's root (needs `install`); `threshold` is the shift distance (2000 m). |
 
 ## What the audit looks at

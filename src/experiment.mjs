@@ -41,7 +41,7 @@ export const METRICS = [
 /** `size` is the build size of the copy, read from its files: one exact value per state, no runs. */
 export const METRIC_KEYS = [...METRICS.map((m) => m[0]), "size"];
 
-export const STRUCTURAL = new Set(["instancing", "partition", "origin"]);
+export const STRUCTURAL = new Set(["instancing", "partition", "hlod", "origin"]);
 // Fixes whose effect needs Godot's import before it can be measured (undoing one needs it again).
 // Fixes that only work with the runtime kit: the install fix is applied with them, and undone with them.
 const NEEDS_INSTALL = new Set(["partition", "origin"]);

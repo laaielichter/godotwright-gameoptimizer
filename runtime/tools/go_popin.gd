@@ -71,6 +71,10 @@ class Item:
 	var why := 0
 	var parent_id := 0
 	var multi := false
+	var part_radius := 0.0 # of a joined mesh (optimizer_fix hlod): its largest part
+	var joined: Variant = null # its triangles, kept because the node may be freed in the frame its parts come in
+	var back := Transform3D.IDENTITY
+	var shown_at := 0 # the look in which it was last seen to appear
 	var moving := false
 	var cell := Vector3i.ZERO
 	var big := false
@@ -359,7 +363,11 @@ func _add_item(node: GeometryInstance3D) -> void:
 	item.multi = node is MultiMeshInstance3D
 	item.label = str(node.get_path())
 	item.mesh = _mesh_name(node)
+	item.part_radius = float(node.get_meta(&"go_part_radius", 0.0))
 	_read(item)
+	if item.part_radius > 0.0:
+		item.joined = _occluder(node as MeshInstance3D)
+		item.back = node.global_transform.affine_inverse()
 	_items[id] = item
 	_order.append(item)
 	_file(item)
@@ -622,6 +630,8 @@ func _look_at_frame() -> void:
 				_read(item)
 				_file(item)
 				_wake(item)
+				if item.joined != null:
+					item.back = (item.node as Node3D).global_transform.affine_inverse()
 		_last_planes = []
 	for entry: Variant in _added:
 		if is_instance_valid(entry) and (entry as Node).is_inside_tree():
@@ -694,6 +704,7 @@ func _look_at_frame() -> void:
 		if item.drawn:
 			if item.fresh:
 				item.why = TREE
+			item.shown_at = _tick
 			appeared.append(item)
 		else:
 			vanished.append(item)
@@ -744,7 +755,8 @@ func _judge(item: Item, appears: bool, others: Array[Item]) -> void:
 	var largest := 0.0
 	var where := Vector3.ZERO
 	for index: int in centres.size():
-		var size := _size_of(centres[index], radii[index])
+		# A joined mesh is as conspicuous as its largest part, not as the ground it covers.
+		var size := _size_of(centres[index], radii[index] if item.part_radius <= 0.0 else minf(item.part_radius, radii[index]))
 		if not _in_view(_planes, centres[index]) or not _in_view(_last_planes, centres[index]):
 			continue
 		if size < _min_size:
@@ -941,7 +953,87 @@ func _replaced(item: Item, centre: Vector3, radius: float, appears: bool, others
 		if other.radius <= radius and other.centre.distance_to(centre) <= radius * 1.8:
 			inside += 1
 			spread = maxf(spread, other.centre.distance_to(centre) + other.radius)
-	return inside >= 2 and spread >= radius * 0.6
+	if inside >= 2 and spread >= radius * 0.6:
+		return true
+	return _part_of_joined(item, centre, radius, appears) or (appears and _joins_drawn(item, radius))
+
+
+## Whether one larger mesh that is drawn in the other frame has this object in it (an HLOD mesh joined from many): lines
+## through the object's centre, inside its own box, meet the triangles of that mesh. Ground under an object does not
+## count: at least two of the three directions have to.
+func _part_of_joined(item: Item, centre: Vector3, radius: float, appears: bool) -> bool:
+	var near: Array = _bigs_at(centre).duplicate()
+	var home := Vector3i((centre / CELL).floor())
+	for x: int in range(-1, 2):
+		for y: int in range(-1, 2):
+			for z: int in range(-1, 2):
+				near.append_array(_grid.get(home + Vector3i(x, y, z), []))
+	for other: Item in near:
+		if other == item or other.multi or not (other.was if appears else other.drawn) or other.radius < radius * 0.8 or not other.box.has_point(centre):
+			continue
+		# One not much larger may be a neighbour that overlaps: it has to be a stand-in of a streamer, or just come in.
+		if other.radius < radius * 2.0 and not other.label.contains("_lod/") and (appears or _tick - other.shown_at > 120):
+			continue
+		var triangles: Variant = other.joined
+		var back := other.back
+		if triangles == null:
+			if not is_instance_valid(other.node):
+				continue
+			triangles = _occluder(other.node as MeshInstance3D)
+			if triangles == null:
+				continue
+			back = (other.node as Node3D).global_transform.affine_inverse()
+		var half := Vector3.ONE * radius if item.multi else item.box.size * 0.5
+		var met := 0
+		for reach: Vector3 in [Vector3(half.x * 1.1, 0, 0), Vector3(0, 0, half.z * 1.1)]:
+			if _hits(triangles, back * (centre - reach), back * (centre + reach)) or _hits(triangles, back * (centre + reach), back * (centre - reach)):
+				met += 1
+		if _hits(triangles, back * (centre + Vector3(0, half.y * 1.1, 0)), back * centre) or _hits(triangles, back * centre, back * (centre + Vector3(0, half.y * 1.1, 0))):
+			met += 1
+		if met >= 2:
+			return true
+	return false
+
+
+## The other way round: a joined mesh appears where its parts are drawn already. Most of its triangles then lie inside
+## the boxes of smaller objects that were drawn in the last frame.
+func _joins_drawn(item: Item, radius: float) -> bool:
+	var node := item.node as MeshInstance3D if is_instance_valid(item.node) and not item.multi else null
+	if node == null or node.mesh == null or (item.part_radius <= 0.0 and radius < 16.0):
+		return false
+	var faces := node.mesh.get_faces()
+	var count := faces.size() / 3
+	if count < 24:
+		return false
+	var covered := 0
+	for sample: int in 24:
+		var at := (sample * count / 24) * 3
+		var point := node.global_transform * ((faces[at] + faces[at + 1] + faces[at + 2]) / 3.0)
+		if _smaller_at(item, point, radius):
+			covered += 1
+	return covered >= 17
+
+
+func _smaller_at(item: Item, point: Vector3, radius: float) -> bool:
+	var home := Vector3i((point / CELL).floor())
+	for x: int in range(-1, 2):
+		for y: int in range(-1, 2):
+			for z: int in range(-1, 2):
+				for other: Item in _grid.get(home + Vector3i(x, y, z), []):
+					if other != item and other.was and other.radius < radius * 1.1 and other.box.grow(other.radius * 0.15).has_point(point):
+						return true
+	for other: Item in _bigs_at(point):
+		if other == item or not other.was or not other.multi or other.parts.is_empty():
+			continue
+		var centres: PackedVector3Array = other.parts["centres"]
+		var radii: PackedFloat32Array = other.parts["radii"]
+		for x: int in range(-1, 2):
+			for y: int in range(-1, 2):
+				for z: int in range(-1, 2):
+					for index: int in (other.parts["cells"] as Dictionary).get(Vector3i((point / PART_CELL).floor()) + Vector3i(x, y, z), PackedInt32Array()):
+						if radii[index] < radius * 1.1 and centres[index].distance_to(point) <= radii[index] * 1.2:
+							return true
+	return false
 
 
 ## The large objects and groups that may reach a point.
