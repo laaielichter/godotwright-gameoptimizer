@@ -487,12 +487,13 @@ export const TOOLS = [
         run: { type: "string", description: "Label of the run to judge." },
         noise: { type: "number", minimum: 0, maximum: 100, description: "Changes within this many percent count as the same, from 0 to 100 (default 5)." },
         visual_limit: { type: "number", minimum: 0, maximum: 100, description: "A picture counts as changed when more than this percent of its pixels differ, from 0 to 100 (default 2)." },
+        spot_limit: { type: "number", minimum: 0, maximum: 100, description: "A picture also counts as changed when one compact place in it changed that is larger than this percent of the picture, from 0 to 100 (default 0.2): one object that vanished." },
         allow_different_hardware: { type: "boolean", description: "Judge the run although its GPU, renderer or resolution differs from the baseline's. Default false: the verdict is then \"not comparable\" (with what differs) and the command exits 1." },
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     handler(a) {
-      return compare(new Project(a.project ?? "."), a.baseline ?? "baseline", a.run, { noise: a.noise ?? 5, visualLimit: a.visual_limit ?? 2, allowDifferentHardware: !!a.allow_different_hardware });
+      return compare(new Project(a.project ?? "."), a.baseline ?? "baseline", a.run, { noise: a.noise ?? 5, visualLimit: a.visual_limit ?? 2, spotLimit: a.spot_limit ?? 0.2, allowDifferentHardware: !!a.allow_different_hardware });
     },
   },
   {

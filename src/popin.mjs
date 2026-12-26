@@ -1,6 +1,6 @@
 // Pop-in: flies through the running game with runtime/tools/go_popin.gd and says which objects appear or vanish in
 // view, why, and what to change. The detector looks at objects, not at pixels, so no display is needed.
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
@@ -128,8 +128,11 @@ export async function popin(root, o = {}) {
   }
   const dir = folder(project);
   mkdirSync(dir, { recursive: true });
-  const ignore = join(project.root, ".gameoptimizer", ".gdignore");
-  if (!existsSync(ignore)) writeFileSync(ignore, "");
+  try {
+    writeFileSync(join(project.root, ".gameoptimizer", ".gdignore"), "", { flag: "wx" });
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+  }
   const out = join(dir, `${label}.json`);
   const fresh = join(dir, `${label}.json.new`);
   rmSync(fresh, { force: true });
@@ -140,18 +143,22 @@ export async function popin(root, o = {}) {
   if (o.renderer) args.push(`--go-renderer=${o.renderer}`);
   const [cmd, full] = wrapDisplay(godot, args, o.headless ?? true);
   const run = await runProcess(cmd, full, { timeoutMs: o.timeoutMs ?? 180_000 + seconds * 15_000 });
-  if (!existsSync(fresh)) {
+  let written = null;
+  try {
+    written = readFileSync(fresh, "utf8");
+  } catch {
+    /* told below */
+  }
+  // The game's script wrote it beside the last report, which stays when a flight fails.
+  rmSync(fresh, { force: true });
+  if (written === null) {
     const lines = run.out.split("\n").filter((l) => l.trim() && !/ALSA|snd_|audio/i.test(l));
     throw new OptimizerError(`The flight wrote no report${run.timedOut ? " (timed out: fewer seconds, or a smaller scene)" : ` (exit code ${run.code})`}.`, [...lines.filter((l) => /^(SCRIPT ERROR|ERROR)/.test(l)).slice(0, 10), ...lines.slice(-12)].join("\n"));
   }
-  const report = JSON.parse(readFileSync(fresh, "utf8"));
-  if (report.error) {
-    rmSync(fresh, { force: true });
-    throw new OptimizerError(`Pop-in: ${report.error}.`);
-  }
+  const report = JSON.parse(written);
+  if (report.error) throw new OptimizerError(`Pop-in: ${report.error}.`);
   report.route_id = createHash("sha256").update(JSON.stringify(route.route.stations)).digest("hex").slice(0, 12);
-  writeFileSync(fresh, JSON.stringify(report, null, 1));
-  renameSync(fresh, out);
+  writeFileSync(out, JSON.stringify(report, null, 1));
   const errors = [...new Set(run.out.split("\n").filter((l) => /^(SCRIPT ERROR|ERROR)/.test(l) && !/alsa|audio|pulse|status < 0|at exit|never freed|leaked at exit|still in use/i.test(l)))].slice(0, 10);
   return { file: out, label, report, errors, comparison: base ? comparePopin(base, report, o.baseline) : null };
 }

@@ -25,7 +25,8 @@ The loop:
 5. Keep the fix only when the verdict is "improvement, picture unchanged". On "regression", run `optimizer_undo` or
    tune the fix (`pixels`, `cell_size`, `load_radius`) and try again. On "mixed" (faster at p50 but slower in the
    tail) or "more hitches", look at the hitches, then tune or undo. On "the picture was not compared" (fly mode,
-   headless, no display), measure both runs in `stations` mode with a display before you keep it. A metric that grows
+   headless, no display), measure both runs in `stations` mode with a display before you keep it. When `worst_spot` names a place in the
+   picture, something appeared or vanished there: look at both screenshots at that box. A metric that grows
    from 0 (0 to 25 hitches) has `change_percent: null` and still counts as a change.
 6. Findings without a fix are code or content changes. `optimizer_explain` with the finding id says what to change.
 7. To keep it fast: budgets in `gameoptimizer.json` and `optimizer_check` in CI (exit code 1 on a fail, `sarif` for

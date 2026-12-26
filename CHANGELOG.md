@@ -28,6 +28,12 @@
 
 ### Changed
 
+- `compare` and `experiment` see one object that vanished. Until now only the share of changed pixels over the whole
+  picture counted (2%), so a house gone from view at 39 m (0.99% of the pixels) was still "improvement, picture
+  unchanged". A compact place that changed as a whole (`worst_spot`, over `spot_limit`, default 0.2% of the picture) is
+  now a changed picture. Two runs of the same demo, and the `ranges` and `lights` fixes on it, stay "same".
+- CI: one of the two macOS jobs runs on an Intel Mac, so both processor types are tested and fewer jobs wait for the
+  arm64 machines, which GitHub often had none of.
 - `audit`: `script/whole-tree-search` now also reports one or two places, when the search runs again and again and its
   result is thrown away, such as a helper that looks for the sun twice per second. Behind a timer that is still a
   hitch at every run. Such places are marked `repeats` in the evidence.

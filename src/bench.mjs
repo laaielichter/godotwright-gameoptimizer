@@ -488,7 +488,54 @@ export function loadReport(project, labelOrFile) {
   throw new OptimizerError(`No benchmark report "${labelOrFile}".`, have.length ? `Reports here: ${have.join(", ")}.` : "Run optimizer_bench first.");
 }
 
-/** Pixel comparison of two screenshots: the share of pixels that changed and the mean difference. */
+const SPOT_FILL = 0.7; // a tile counts when this part of it changed: an edge that moved by a pixel does not
+
+/**
+ * The compact places where a picture changed: tiles (about 90 to the height) of which most pixels changed, joined to
+ * regions. An object that vanished, a missing shadow or a black texture is one such place; noise, dithering and edges
+ * that moved a little are not. Largest first, as a box in pixels and a percentage of the picture.
+ */
+function changedSpots(changed, width, height) {
+  const tile = Math.max(4, Math.round(height / 90));
+  const [cols, rows] = [Math.floor(width / tile), Math.floor(height / tile)];
+  const solid = new Uint8Array(cols * rows);
+  for (let ty = 0; ty < rows; ty++) {
+    for (let tx = 0; tx < cols; tx++) {
+      let count = 0;
+      for (let y = ty * tile; y < (ty + 1) * tile; y++) for (let x = tx * tile; x < (tx + 1) * tile; x++) count += changed[y * width + x];
+      if (count >= tile * tile * SPOT_FILL) solid[ty * cols + tx] = 1;
+    }
+  }
+  const spots = [];
+  for (let start = 0; start < solid.length; start++) {
+    if (solid[start] !== 1) continue;
+    const stack = [start];
+    solid[start] = 2;
+    let tiles = 0;
+    let [x0, y0, x1, y1] = [cols, rows, 0, 0];
+    while (stack.length) {
+      const at = stack.pop();
+      const [x, y] = [at % cols, Math.floor(at / cols)];
+      tiles++;
+      [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+      for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+        const next = ny * cols + nx;
+        if (nx >= 0 && ny >= 0 && nx < cols && ny < rows && solid[next] === 1) {
+          solid[next] = 2;
+          stack.push(next);
+        }
+      }
+    }
+    // One or two tiles are too small to be a thing a player misses.
+    if (tiles > 2) spots.push({ box: [x0 * tile, y0 * tile, (x1 + 1) * tile, (y1 + 1) * tile], percent: Math.round(((tiles * tile * tile) / (width * height)) * 10000) / 100 });
+  }
+  return spots.sort((a, b) => b.percent - a.percent).slice(0, 5);
+}
+
+/**
+ * Pixel comparison of two screenshots: the share of pixels that changed, the mean difference, and `spots`: the compact
+ * places that changed, which a share over the whole picture hides.
+ */
 export function diffShots(fileA, fileB, { tolerance = 24 } = {}) {
   const a = decodePng(readFileSync(fileA));
   const b = decodePng(readFileSync(fileB));
@@ -496,13 +543,18 @@ export function diffShots(fileA, fileB, { tolerance = 24 } = {}) {
   let changed = 0;
   let sum = 0;
   const n = a.width * a.height;
+  const marks = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     const k = i * 4;
     const d = Math.abs(a.data[k] - b.data[k]) + Math.abs(a.data[k + 1] - b.data[k + 1]) + Math.abs(a.data[k + 2] - b.data[k + 2]);
     sum += d;
-    if (d > tolerance * 3) changed++;
+    if (d > tolerance * 3) {
+      changed++;
+      marks[i] = 1;
+    }
   }
-  return { comparable: true, changed_percent: Math.round((changed / n) * 10000) / 100, mean_difference: Math.round((sum / n / 3) * 100) / 100 };
+  const spots = changed ? changedSpots(marks, a.width, a.height) : [];
+  return { comparable: true, changed_percent: Math.round((changed / n) * 10000) / 100, mean_difference: Math.round((sum / n / 3) * 100) / 100, ...(spots.length ? { spots } : {}) };
 }
 
 // ---- what bounds the frame ------------------------------------------------------------------------------------
@@ -791,7 +843,7 @@ function customRows(a, b, row) {
  * Compares a run with a baseline. `performance` judges the frame time percentiles (better, same, worse, or mixed
  * when some got better and others worse); the verdict also weighs the hitches and whether the picture was compared.
  */
-export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit = 2.0, allowDifferentHardware = false } = {}) {
+export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit = 2.0, spotLimit = 0.2, allowDifferentHardware = false } = {}) {
   const A = loadReport(project, baseLabel);
   const B = loadReport(project, newLabel);
   const a = A.report;
@@ -846,6 +898,7 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
   const dirA = A.file.replace(/\.json$/, "");
   const dirB = B.file.replace(/\.json$/, "");
   let worstVisual = 0;
+  let worstSpot = null;
   const count = Math.min(a.stations?.length ?? 0, b.stations?.length ?? 0);
   for (let i = 0; i < count; i++) {
     const sa = a.stations[i];
@@ -856,7 +909,11 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
     if (fa && fb && existsSync(fa) && existsSync(fb)) {
       try {
         st.picture = diffShots(fa, fb);
-        if (st.picture.comparable) worstVisual = Math.max(worstVisual, st.picture.changed_percent);
+        if (st.picture.comparable) {
+          worstVisual = Math.max(worstVisual, st.picture.changed_percent);
+          const spot = st.picture.spots?.[0];
+          if (spot && spot.percent > (worstSpot?.percent ?? 0)) worstSpot = { station: i, ...spot };
+        }
       } catch (e) {
         st.picture = { comparable: false, reason: String(e.message ?? e) };
       }
@@ -868,7 +925,9 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
   const worse = speed.filter((r) => r.verdict === "worse").length;
   const better = speed.filter((r) => r.verdict === "better").length;
   const performance = worse > 0 && better === 0 ? "worse" : better > 0 && worse === 0 ? "better" : worse > 0 ? "mixed" : "same";
-  const visual = !hasPictures ? "not compared" : worstVisual <= visualLimit ? "same" : "changed";
+  // Under the limit for the whole picture, but one compact place changed: something is gone, new or drawn wrong there.
+  const spotChanged = worstSpot !== null && worstSpot.percent > spotLimit;
+  const visual = !hasPictures ? "not compared" : worstVisual <= visualLimit && !spotChanged ? "same" : "changed";
   const unseen = hasPictures ? null : whyNoPictures(a, b, baseLabel, newLabel, stations);
   // The window size is compared too when both runs have one: under stretch mode canvas_items or viewport the
   // resolution (the visible rect) is the base size at any window size.
@@ -890,6 +949,7 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
   if (!sameSetup) warnings.push(`The two runs differ in renderer, resolution, window size, GPU or probe: the numbers are not comparable.${differsText ? ` They differ in ${differsText}.` : ""}${allowDifferentHardware ? " Judged anyway (allow_different_hardware)." : ""}`);
   if (a.mode && b.mode && a.mode !== b.mode) warnings.push(`The two runs differ in mode (${a.mode} and ${b.mode}): they measured different things, so the numbers are not comparable. Measure again in the baseline's mode.`);
   if (/llvmpipe|lavapipe|swiftshader/i.test(String(b.adapter))) warnings.push("Software renderer: frame times show CPU-side and relative cost, not what a GPU will do. Draw calls, primitives, nodes and memory are exact.");
+  if (spotChanged && worstVisual <= visualLimit) warnings.push(`One place in the picture of station ${worstSpot.station} changed (${worstSpot.percent}% of it, pixels ${worstSpot.box.slice(0, 2).join(",")} to ${worstSpot.box.slice(2).join(",")}), although the whole picture changed by only ${worstVisual}%: something appeared, vanished or is drawn differently there. Look at both screenshots.`);
   if (unseen) warnings.push(`Picture not compared: ${unseen}. To check that the picture stayed the same, measure both runs in stations mode with a display (not headless).`);
   return {
     baseline: baseLabel,
@@ -897,6 +957,7 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
     performance,
     visual,
     worst_picture_change_percent: hasPictures ? worstVisual : null,
+    ...(worstSpot ? { worst_spot: worstSpot } : {}),
     verdict: notComparable ? `not comparable: the runs differ in ${differsText}. Measure both with the same GPU, renderer, resolution and probe, or pass allow_different_hardware (--allow-different-hardware) to judge them anyway` : verdictOf({ performance, visual, speed, hitches: rows.find((r) => r.metric === "hitches"), unseen }),
     ...(differs.length ? { comparable: !notComparable, differs } : {}),
     frame: frameMoves(a, b, boundA, boundB, { noise, frameVerdict: speed.find((r) => r.metric === "frame_ms p50")?.verdict }),

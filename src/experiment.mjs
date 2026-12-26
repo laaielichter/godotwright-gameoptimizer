@@ -237,7 +237,7 @@ export function judgeSets(before, after, { confidence = 0.95, minEffect = 2, obj
   let picture = { visual: "not compared" };
   try {
     const c = compare({ root: dirname(before.runs[0].file) }, before.runs[0].file, after.runs[0].file, { visualLimit });
-    picture = { visual: c.visual, ...(c.worst_picture_change_percent !== null ? { worst_change_percent: c.worst_picture_change_percent } : {}) };
+    picture = { visual: c.visual, ...(c.worst_picture_change_percent !== null ? { worst_change_percent: c.worst_picture_change_percent } : {}), ...(c.worst_spot ? { worst_spot: c.worst_spot } : {}) };
   } catch {
     /* no frame data or unreadable screenshots: not compared */
   }
@@ -251,7 +251,7 @@ export function judgeSets(before, after, { confidence = 0.95, minEffect = 2, obj
   const done = (verdict, reason) => result(verdict, reason, { metrics: rows, picture, better: better.map((r) => r.key), worse: worse.map((r) => r.key) });
   if (objective?.length && !goals.length) notes.push(`None of the objective metrics (${objective.join(", ")}) has a value in these runs.`);
   if (worse.length) return done("regression", `Significantly worse: ${worse.map(describe).join("; ")}.`);
-  if (picture.visual === "changed") return done("picture changed", `The screenshots differ in ${picture.worst_change_percent}% of the pixels at the worst station (limit ${visualLimit}%): look at them before keeping this.`);
+  if (picture.visual === "changed") return done("picture changed", `The screenshots differ in ${picture.worst_change_percent}% of the pixels at the worst station (limit ${visualLimit}%)${picture.worst_spot && picture.worst_change_percent <= visualLimit ? `, but one place of ${picture.worst_spot.percent}% of the picture changed as a whole at station ${picture.worst_spot.station}` : ""}: look at them before keeping this.`);
   if (maxRegression !== null) {
     // Not shown to be worse is not shown to be safe: every metric must exclude a regression of this size. An exact
     // metric does so by its values; a varying one by the upper end of its interval, in percent of the median

@@ -66,8 +66,9 @@ export function summarize(launches) {
 const dirOf = (project) => join(project.root, ".gameoptimizer", "startup");
 function saved(project, label) {
   const dir = dirOf(project);
-  const mine = new RegExp(`^${label.replace(/[.]/g, "\\.")}\\.run(\\d+)\\.json$`);
-  const files = existsSync(dir) ? readdirSync(dir).filter((f) => mine.test(f)).sort((a, b) => Number(mine.exec(a)[1]) - Number(mine.exec(b)[1])) : [];
+  // "<label>.run<number>.json"; the number, or null for any other file.
+  const runOf = (f) => (f.startsWith(`${label}.run`) ? (/^(\d+)\.json$/.exec(f.slice(label.length + 4))?.[1] ?? null) : null);
+  const files = existsSync(dir) ? readdirSync(dir).filter((f) => runOf(f) !== null).sort((a, b) => Number(runOf(a)) - Number(runOf(b))) : [];
   return files.map((f) => ({ file: join(dir, f), report: JSON.parse(readFileSync(join(dir, f), "utf8")) }));
 }
 

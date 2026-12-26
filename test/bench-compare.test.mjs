@@ -434,3 +434,48 @@ test("bench: an import that fails before the run is a warning of the run, not si
     rmSync(bin, { recursive: true, force: true });
   }
 });
+
+test("compare: one object that vanished is a changed picture, also far under the limit for the whole picture; noise is not", () => {
+  const t = tempProject();
+  const [w, h] = [320, 180];
+  const picture = (paint) => {
+    const p = Buffer.alloc(w * h * 4, 255);
+    for (let i = 0; i < w * h; i++) p.fill(100, i * 4, i * 4 + 3);
+    paint?.((x, y, v) => p.fill(v, (y * w + x) * 4, (y * w + x) * 4 + 3));
+    return encodePng(w, h, p);
+  };
+  const shoot = (label, frame, paint) => {
+    fakeRun(t.dir, label, { shades: [100], frame_ms: { p50: frame, p95: frame + 2, p99: frame + 4, max: 20 } });
+    writeFileSync(join(t.dir, ".gameoptimizer", "bench", label, "station_000.png"), picture(paint));
+  };
+  const box = (set) => {
+    for (let y = 60; y < 84; y++) for (let x = 40; x < 64; x++) set(x, y, 220);
+  };
+  try {
+    shoot("baseline", 10, box);
+    shoot("same", 7, box);
+    assert.equal(compare(t.project, "baseline", "same").verdict, "improvement, picture unchanged");
+    // 24 x 24 of 320 x 180 pixels: 1%, under the 2% for the whole picture.
+    shoot("gone", 7);
+    const c = compare(t.project, "baseline", "gone");
+    assert.equal(c.worst_picture_change_percent, 1);
+    assert.equal(c.visual, "changed");
+    assert.match(c.verdict, /the picture changed/);
+    assert.deepEqual(c.worst_spot, { station: 0, box: [40, 60, 64, 84], percent: 1 });
+    assert.ok(c.warnings.some((x) => /One place in the picture of station 0 changed/.test(x)));
+    assert.equal(compare(t.project, "baseline", "gone", { spotLimit: 5 }).visual, "same");
+    // As many pixels, but spread, or in lines one pixel wide: an edge that moved, dithering, noise.
+    shoot("noise", 7, (set) => {
+      box(set);
+      for (let i = 0; i < 576; i++) set((i * 97) % w, (i * 57) % h, 220);
+    });
+    assert.equal(compare(t.project, "baseline", "noise").visual, "same");
+    shoot("edges", 7, (set) => {
+      box(set);
+      for (let y = 0; y < h; y++) for (const x of [100, 200, 300]) set(x, y, 220);
+    });
+    assert.equal(compare(t.project, "baseline", "edges").visual, "same");
+  } finally {
+    t.cleanup();
+  }
+});
