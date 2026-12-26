@@ -290,7 +290,7 @@ without measured budgets and every fix work without Godot.
 
 ## Tools
 
-Twenty-three tools. Each is also a CLI command (`gameoptimizer <command> --json`); `gameoptimizer tools` prints their
+Twenty-five tools. Each is also a CLI command (`gameoptimizer <command> --json`); `gameoptimizer tools` prints their
 input schemas.
 
 | Tool | CLI | What it does |
@@ -309,6 +309,8 @@ input schemas.
 | `optimizer_stutter` | `stutter` | Reads a benchmark run frame by frame: p50 to p99.9, 1% and 0.1% lows, missed frames per budget (30 to 240 fps), and the cause of every hitch (script, physics, spawning, loading, shader compile, upload, GPU, ...) with how sure that is, or `unknown`. Finds hitches that come back on a timer. `--run`, `--fps`, `--limit`. |
 | `optimizer_popin` | `popin` | Flies through the running game and lists every object that appears or vanishes in view: what, how large, where, why and what to change. LODs, stand-ins, fades and hidden objects do not count. Needs no display. `--speed`, `--seconds`, `--route`, `--baseline`. Exit code 1 when there is more pop-in than in the baseline. |
 | `optimizer_startup` | `startup` | Launches the game `--runs` times and times each phase of its start: engine, autoloads, main scene, first picture, streaming, and every scene change. `--until-scene` waits for one. With `--baseline` it says better or worse only when the launches prove it. |
+| `optimizer_heatmap` | `heatmap` | A benchmark run laid over the ground: frame times, hitches with their causes, draw calls, memory and streaming per cell (`--layer`, `--cell-size`), with `--popin` the pop-in of a flight, and next to it, never mixed in, what the scene file predicts, with how well the two agree. |
+| `optimizer_bisect` | `bisect <good>` | Finds the commit that made a metric worse: measures commits between `good` and `--bad` in a clone of its own (your working tree is not touched) and halves the range. Calls a commit good or bad only when repeated runs prove it; otherwise the answer is a range. An interrupted search goes on with what it measured. |
 | `optimizer_history` | `history` | Every benchmark run, oldest first, with its git commit and the change of p50, p99, draw calls and video memory against the baseline. `--trend` adds, per metric, the slope over the last `--last` runs measured alike, the best and worst run, and the run (and commit) where it jumped. |
 | `optimizer_check` | `check` | The budgets in `gameoptimizer.json`, pass or fail, with a findings baseline and SARIF. Exit code 1 on a fail. See [In CI](#in-ci). |
 | `optimizer_report` | `report` | One Markdown page for a pull request: the audit, the fixes, the runs and the last comparison. `--write` saves `.gameoptimizer/report.md`. `--format html` gives one self-contained page instead (no network requests, light and dark): a sortable findings table, the cost map as a heat map, a sparkline of the runs and the latest screenshots. |

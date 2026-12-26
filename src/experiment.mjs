@@ -65,14 +65,14 @@ export const experimentDir = (project, name) => join(project.root, ".gameoptimiz
  * `p` (under the project's .gameoptimizer folder) as it is, when no symbolic link on the way takes it out of the
  * project: the experiment deletes and writes there, and a link in a cloned project must not send that elsewhere.
  */
-function ownState(project, p) {
+export function ownState(project, p) {
   const want = join(realOf(project.root), relative(project.root, p));
   const real = realOf(p);
   if (real !== want) throw new OptimizerError(`${p} leads through a symbolic link to ${real}: nothing was deleted or written.`, "An experiment only writes its own folder under .gameoptimizer/experiments/ in the project. Remove the link, or run the experiment on the project it belongs to.");
   return p;
 }
 
-function ensureState(project, dir) {
+export function ensureState(project, dir) {
   ownState(project, dir);
   mkdirSync(dir, { recursive: true });
   const ignore = join(project.root, ".gameoptimizer", ".gdignore");

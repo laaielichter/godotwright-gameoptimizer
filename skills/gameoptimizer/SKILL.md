@@ -57,6 +57,9 @@ What the averages hide has its own tools. `optimizer_bench {project, mode: "fly"
 `optimizer_popin {project, speed: 30}`: what appears or vanishes in view (use the player's real speed); after a
 change `optimizer_popin {project, label: "after", baseline: "popin"}`. `optimizer_startup {project}`: how long each
 phase of the start takes. A cause of `unknown` is an answer: do not name one yourself.
+`optimizer_heatmap {project, run: "fly"}` shows where in the world the time goes, beside what the files predict.
+When the game became slower and nobody knows when: `optimizer_bisect {project, good: "<commit or tag>"}` finds the
+commit. It takes minutes per commit; `metric: "nodes", runs: 2, headless: true` is quick.
 
 `optimizer_history {project}` lists every run against the baseline; `optimizer_history {project, trend: true}` adds
 the slope per metric and the run (and git commit) where it jumped. `optimizer_plan {project}` gives the plan as a

@@ -98,7 +98,7 @@ export function comparePopin(before, after, name) {
   return { baseline: name, verdict: x === y ? "same" : y < x ? "better" : "worse", objects: [x, y], change_percent: x > 0 ? r1(((y - x) / x) * 100) : null };
 }
 
-function load(project, label) {
+export function loadPopin(project, label) {
   const file = join(folder(project), `${cleanLabel(label)}.json`);
   if (!existsSync(file)) throw new OptimizerError(`No pop-in report "${label}".`, "Run optimizer_popin with that label first.");
   try {
@@ -114,7 +114,7 @@ export async function popin(root, o = {}) {
   const project = root instanceof Project ? root : new Project(root);
   const label = cleanLabel(o.label, "popin");
   // Read before the flight: a missing baseline is told at once, and a run may replace its own baseline's file.
-  const base = o.baseline ? load(project, o.baseline) : null;
+  const base = o.baseline ? loadPopin(project, o.baseline) : null;
   const godot = findGodot(o.godot);
   const scene = o.scene ? project.rel(o.scene) : project.mainScene;
   if (!scene || !project.exists(scene)) throw new OptimizerError(scene ? `Scene not found in the project: ${o.scene ?? scene}` : "No scene to fly through.", "Pass `scene`, or set a main scene in the project.");

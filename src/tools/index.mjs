@@ -16,5 +16,7 @@ import { TOOLS as EXPERIMENT } from "./experiment.mjs";
 import { TOOLS as STUTTER } from "./stutter.mjs";
 import { TOOLS as POPIN } from "./popin.mjs";
 import { TOOLS as STARTUP } from "./startup.mjs";
+import { TOOLS as HEATMAP } from "./heatmap.mjs";
+import { TOOLS as BISECT } from "./bisect.mjs";
 
-export const EXTRA_TOOLS = [...STATUS, ...HISTORY, ...REPORT, ...CHECK, ...UNUSED, ...SIZE, ...DOCTOR, ...PLAN, ...EXPERIMENT, ...STUTTER, ...POPIN, ...STARTUP];
+export const EXTRA_TOOLS = [...STATUS, ...HISTORY, ...REPORT, ...CHECK, ...UNUSED, ...SIZE, ...DOCTOR, ...PLAN, ...EXPERIMENT, ...STUTTER, ...POPIN, ...STARTUP, ...HEATMAP, ...BISECT];

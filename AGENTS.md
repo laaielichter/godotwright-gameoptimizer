@@ -45,7 +45,8 @@ means take it back or measure more runs, never "keep it anyway". See `docs/exper
 
 What an average hides: `optimizer_stutter` gives the cause of every hitch of a run (bench in `mode: "fly"` with 1000
 frames or more), `optimizer_popin` what appears or vanishes in view on a flight at the player's speed, and
-`optimizer_startup` the phases of the start. See `docs/feel.md`.
+`optimizer_startup` the phases of the start. See `docs/feel.md`. `optimizer_heatmap` shows where in the world a run
+lost its time, and `optimizer_bisect` which commit made the game slower.
 
 A world that is built from code (or a game that only exists as a `.pck`) has no scene file for the audit to read.
 Use `optimizer_census` (with `pack` for a .pck): it runs the game and counts the live tree, and its findings name
@@ -134,6 +135,10 @@ Node 20 or newer, ESM, zero runtime dependencies, no build step: `npx github:...
   `src/popin.mjs`: runs `runtime/tools/go_popin.gd` (a SceneTree script with no dependencies) and groups its events.
   `src/startup.mjs`: launches through `bench()` with `startup` (reports in `.gameoptimizer/startup/`), the probe's
   marks and the engine's `--benchmark-file`. The fixtures with known hitches, pop-in and phases are in `test/godot/`.
+- `src/heatmap.mjs`: the `series` of a report and pop-in events per ground cell, next to `buildCostMap` on the same
+  grid; measured and predicted values never share a field. `src/bisect.mjs`: the search over git commits. It is the
+  only module that runs git (`git()`: no shell, no hooks), and only reads the user's repository: checkouts happen in a
+  `--shared` clone under `.gameoptimizer/bisect/<name>/work`, which is removed at the end.
 - `src/fix/`: the fixes (`settings.mjs` also holds the .import edits, `scene.mjs` lights, ranges and instancing,
   `partition.mjs`, `install.mjs`, `audio.mjs` WAV compression in .import files, `physics.mjs` interpolation and the
   step cap in project.godot, `export.mjs` the shader baker and script export mode in export_presets.cfg, `origin.mjs`

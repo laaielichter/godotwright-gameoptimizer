@@ -120,6 +120,8 @@ var _known_origins: Array = []
 var _node_counts: PackedInt32Array = PackedInt32Array()
 var _resource_counts: PackedInt32Array = PackedInt32Array()
 var _video_mem_mb: PackedFloat32Array = PackedFloat32Array()
+var _draw_calls: PackedInt32Array = PackedInt32Array()
+var _primitives: PackedInt32Array = PackedInt32Array()
 # The start of the game, in microseconds since the engine started (0: not reached).
 var _startup_usec: int = 0
 var _until_scene: String = ""
@@ -617,6 +619,8 @@ func _record(frame_ms: float) -> void:
 	if _node_counts.size() < MAX_SERIES_FRAMES:
 		_node_counts.append(int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)))
 		_resource_counts.append(int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)))
+		_draw_calls.append(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
+		_primitives.append(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
 		_video_mem_mb.append(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0)
 
 
@@ -677,6 +681,8 @@ func _series_report() -> Dictionary:
 	out["streamer_loading"] = Array(_loading.slice(0, count))
 	out["nodes"] = Array(_node_counts)
 	out["resources"] = Array(_resource_counts)
+	out["draw_calls"] = Array(_draw_calls)
+	out["primitives"] = Array(_primitives)
 	out["video_mem_mb"] = rounded.call(_video_mem_mb, 0.01)
 	var positions: Array = []
 	for index: int in count:

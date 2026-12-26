@@ -12,6 +12,10 @@
   no display.
 - `optimizer_startup` (`startup`): the engine, the autoloads, the main scene, the first picture, streaming and every
   scene change, timed over several launches.
+- `optimizer_heatmap` (`heatmap`): a benchmark run and the pop-in of a flight per cell of the world, beside what the
+  scene file predicts for the same cells and how well the two agree.
+- `optimizer_bisect` (`bisect`): finds the commit that made a metric worse. It proves the regression first, measures
+  commits in a clone of its own, and calls one good or bad only when repeated runs prove it.
 
 ### Fixed
 
