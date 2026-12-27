@@ -170,7 +170,8 @@ machine (a live run stores them), so the same loop runs without Godot, in a cont
 samples as an artifact. Over MCP the new prompt `prove-fixes` walks an agent through it. The whole guide, with the
 statistics and the verdicts: [docs/experiments.md](docs/experiments.md).
 
-Hitches, pop-in and the start of the game are measured by tools of their own: [docs/feel.md](docs/feel.md).
+Hitches, pop-in and the start of the game are measured by tools of their own: [docs/feel.md](docs/feel.md). What can go wrong, and what finds it:
+[docs/problems.md](docs/problems.md).
 
 0.4.0 brought `size` (what the build weighs, from the project or a `.pck`, with size budgets), 29 audit rules, JUnit
 XML, GitHub annotations and a job summary from `check`, `history --trend` and the `regression_percent_max` budget,
@@ -290,7 +291,7 @@ without measured budgets and every fix work without Godot.
 
 ## Tools
 
-Twenty-five tools. Each is also a CLI command (`gameoptimizer <command> --json`); `gameoptimizer tools` prints their
+Twenty-six tools. Each is also a CLI command (`gameoptimizer <command> --json`); `gameoptimizer tools` prints their
 input schemas.
 
 | Tool | CLI | What it does |
@@ -311,6 +312,7 @@ input schemas.
 | `optimizer_startup` | `startup` | Launches the game `--runs` times and times each phase of its start: engine, autoloads, main scene, first picture, streaming, and every scene change. `--until-scene` waits for one. With `--baseline` it says better or worse only when the launches prove it. |
 | `optimizer_heatmap` | `heatmap` | A benchmark run laid over the ground: frame times, hitches with their causes, draw calls, memory and streaming per cell (`--layer`, `--cell-size`), with `--popin` the pop-in of a flight, and next to it, never mixed in, what the scene file predicts, with how well the two agree. |
 | `optimizer_bisect` | `bisect <good>` | Finds the commit that made a metric worse: measures commits between `good` and `--bad` in a clone of its own (your working tree is not touched) and halves the range. Calls a commit good or bad only when repeated runs prove it; otherwise the answer is a range. An interrupted search goes on with what it measured. |
+| `optimizer_scale` | `scale` | How many nodes, scripts, meshes, GPU instances and bodies this machine handles within a frame (`--fps`), in an empty project of its own: up to 500,000 nodes and 1,000,000 instances, with limits on time and memory. Needs no project. |
 | `optimizer_history` | `history` | Every benchmark run, oldest first, with its git commit and the change of p50, p99, draw calls and video memory against the baseline. `--trend` adds, per metric, the slope over the last `--last` runs measured alike, the best and worst run, and the run (and commit) where it jumped. |
 | `optimizer_check` | `check` | The budgets in `gameoptimizer.json`, pass or fail, with a findings baseline and SARIF. Exit code 1 on a fail. See [In CI](#in-ci). |
 | `optimizer_report` | `report` | One Markdown page for a pull request: the audit, the fixes, the runs and the last comparison. `--write` saves `.gameoptimizer/report.md`. `--format html` gives one self-contained page instead (no network requests, light and dark): a sortable findings table, the cost map as a heat map, a sparkline of the runs and the latest screenshots. |

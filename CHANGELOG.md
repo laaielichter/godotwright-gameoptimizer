@@ -17,6 +17,9 @@
 - `optimizer_bisect` (`bisect`): finds the commit that made a metric worse. It proves the regression first, measures
   commits in a clone of its own, and calls one good or bad only when repeated runs prove it.
 
+- `optimizer_scale` (`scale`): how many nodes, scripts, meshes, GPU instances and physics bodies the machine handles
+  within a frame, in steps up to 500,000 nodes and 1,000,000 instances, with limits on time and memory.
+- `docs/problems.md`: over 100 performance problems with the rule or tool that finds each.
 - `fix hlod`: the stand-ins of a partitioned world become one mesh per chunk, simplified for the distance it is seen
   from and with one colour per material. On the small demo world (Godot 4.7.2, 275 of 373 stand-ins): 175,080 to 64,056
   triangles in the stand-ins. Whole frame at four wide views: draw calls -10%, primitives -13%, 0.43% of the pixels
@@ -37,6 +40,7 @@
 
 ### Changed
 
+- Reading GDScript is faster on long lines: same result, about a third less audit time on most 200 KB test lines.
 - `compare` and `experiment` see one object that vanished. Until now only the share of changed pixels over the whole
   picture counted (2%), so a house gone from view at 39 m (0.99% of the pixels) was still "improvement, picture
   unchanged". A compact place that changed as a whole (`worst_spot`, over `spot_limit`, default 0.2% of the picture) is

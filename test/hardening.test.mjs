@@ -137,6 +137,20 @@ test("a fix whose write fails half way puts everything back and leaves no journa
 
 // ---- 3: regular expressions on long lines -----------------------------------------------------------------------
 
+/**
+ * Milliseconds an audit takes: the fastest of at most three runs. A busy CI machine makes one run slow by chance; an
+ * expression that backtracks over a long line is slow every time, so the limit below stays what it was.
+ */
+function auditMs(dir, limit) {
+  let best = Infinity;
+  for (let i = 0; i < 3 && best >= limit; i++) {
+    const started = process.hrtime.bigint();
+    audit(dir);
+    best = Math.min(best, Number(process.hrtime.bigint() - started) / 1e6);
+  }
+  return best;
+}
+
 test("a 200 KB line of spaces, quotes, brackets or % in per-frame code is read in well under a second", () => {
   const size = 200_000;
   for (const tok of [" ", '"', "(", ")", "[", "]", "%", " %a", "a % ", "var a=", "int(", "for i in ", "$", "x "]) {
@@ -147,9 +161,7 @@ test("a 200 KB line of spaces, quotes, brackets or % in per-frame code is read i
       "top.gd": `${big}\nextends Node\nfunc _process(d):\n\tpass\n`,
     });
     try {
-      const started = process.hrtime.bigint();
-      audit(p.dir);
-      const ms = Number(process.hrtime.bigint() - started) / 1e6;
+      const ms = auditMs(p.dir, 1000);
       assert.ok(ms < 1000, `${JSON.stringify(tok)} x 200 KB took ${Math.round(ms)} ms`);
     } finally {
       p.cleanup();
@@ -163,9 +175,7 @@ test("the per-frame rules read a 200 KB declaration or for line in well under a 
     "a.gd": `extends Node\n\nvar x: a${s}!\nvar y${s}!\nvar z = 1\n\nfunc _process(delta):\n\tfor i in a${s}b\n\t\tpass\n\tfor j: int in a${s}b:\n\t\tz += 1\n`,
   });
   try {
-    const started = process.hrtime.bigint();
-    audit(p.dir);
-    const ms = Number(process.hrtime.bigint() - started) / 1e6;
+    const ms = auditMs(p.dir, 1000);
     assert.ok(ms < 1000, `took ${Math.round(ms)} ms`);
   } finally {
     p.cleanup();

@@ -141,6 +141,8 @@ Node 20 or newer, ESM, zero runtime dependencies, no build step: `npx github:...
   grid; measured and predicted values never share a field. `src/bisect.mjs`: the search over git commits. It is the
   only module that runs git (`git()`: no shell, no hooks), and only reads the user's repository: checkouts happen in a
   `--shared` clone under `.gameoptimizer/bisect/<name>/work`, which is removed at the end.
+- `src/scale.mjs`: the machine's own limits, with `runtime/tools/go_scale.gd` in a temporary empty project.
+  `docs/problems.md` lists the problems by rule; `test/scale.test.mjs` checks that every rule in it exists.
 - `src/fix/`: the fixes (`settings.mjs` also holds the .import edits, `scene.mjs` lights, ranges and instancing,
   `partition.mjs`, `hlod.mjs` (runs `runtime/tools/go_hlod.gd` in a temporary folder, the only fix that is asynchronous),
   `install.mjs`, `audio.mjs` WAV compression in .import files, `physics.mjs` interpolation and the

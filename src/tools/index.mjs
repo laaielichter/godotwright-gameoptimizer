@@ -18,5 +18,6 @@ import { TOOLS as POPIN } from "./popin.mjs";
 import { TOOLS as STARTUP } from "./startup.mjs";
 import { TOOLS as HEATMAP } from "./heatmap.mjs";
 import { TOOLS as BISECT } from "./bisect.mjs";
+import { TOOLS as SCALE } from "./scale.mjs";
 
-export const EXTRA_TOOLS = [...STATUS, ...HISTORY, ...REPORT, ...CHECK, ...UNUSED, ...SIZE, ...DOCTOR, ...PLAN, ...EXPERIMENT, ...STUTTER, ...POPIN, ...STARTUP, ...HEATMAP, ...BISECT];
+export const EXTRA_TOOLS = [...STATUS, ...HISTORY, ...REPORT, ...CHECK, ...UNUSED, ...SIZE, ...DOCTOR, ...PLAN, ...EXPERIMENT, ...STUTTER, ...POPIN, ...STARTUP, ...HEATMAP, ...BISECT, ...SCALE];
