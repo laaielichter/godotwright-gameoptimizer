@@ -40,6 +40,7 @@
 
 ### Changed
 
+- Reading GDScript is faster on long lines: same result, about a third less audit time on most 200 KB test lines.
 - `compare` and `experiment` see one object that vanished. Until now only the share of changed pixels over the whole
   picture counted (2%), so a house gone from view at 39 m (0.99% of the pixels) was still "improvement, picture
   unchanged". A compact place that changed as a whole (`worst_spot`, over `spot_limit`, default 0.2% of the picture) is

@@ -45,6 +45,8 @@ function headerColon(code, from = 0) {
   return -1;
 }
 
+const QUOTE_OR_COMMENT = /["'#]/g;
+
 export function scanScript(text) {
   const raw = text.replace(/\r\n/g, "\n").split("\n");
   const lines = [];
@@ -87,8 +89,11 @@ export function scanScript(text) {
         j = k + 1;
         continue;
       }
-      code += c;
-      j++;
+      // Code up to the next quote or comment is added in one piece: a character at a time is slow on a long line.
+      QUOTE_OR_COMMENT.lastIndex = j;
+      const next = QUOTE_OR_COMMENT.exec(src)?.index ?? src.length;
+      code += src.slice(j, next);
+      j = next;
     }
     const m = /^[\t ]*/.exec(src)[0];
     const indent = code.trim() === "" ? -1 : m.replace(/\t/g, "    ").length;
