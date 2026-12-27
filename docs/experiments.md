@@ -94,7 +94,24 @@ when every run of both groups has the same value are they `exact` and the same. 
 not shown to differ, which is not the same as shown to be equal.
 
 The metrics: frame time p50, p95 and p99, hitches, draw calls, primitives, video, texture and static memory, node
-count, and in `run` the build size of the copy. Lower is better for all of them.
+count, and in `run` the build size of the copy. Lower is better for all of them. The time of the GPU, of rendering on
+the CPU, of the scripts and of the physics stands beside them.
+
+**Frames that wait for the display.** The probe turns V-Sync off, but a graphics driver, a compositor or a frame cap
+can still hold the game at the refresh rate. The frame time is then the refresh interval before and after every fix.
+When that is so in every run of both sets, the frame times decide nothing (a frame that comes a whole interval late
+still does) and the parts of the frame decide: a part has to move by more than `min_effect` percent and by 0.05 ms.
+While the game itself sets the pace it is the other way round: the frame times decide and the parts are shown, marked
+`judged: false`, unless you name one as `objective`. A GPU that waits may run at a lower clock, so its milliseconds
+compare two states of the game; they do not say what frame rate it could reach.
+
+An example from a desktop GPU with a 240 Hz display (demo world, Godot 4.7.2, Forward+, 5 runs per state). The frame
+time was 4.16 ms in every state:
+
+| Fix | GPU | CPU rendering | Draw calls | Decision |
+| --- | ---: | ---: | ---: | --- |
+| `ranges` | -8.0% | -22.9% | -24.3% | keep |
+| `instancing` after it | +12.1% | -35.4% | +107.7% | revert |
 
 | Verdict | Decision | When |
 | --- | --- | --- |

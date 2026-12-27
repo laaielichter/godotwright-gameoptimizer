@@ -734,6 +734,25 @@ export function frameBound(report) {
   return { ...summarizeBounds(stations.length ? stations : [run], stations.length ? "stations" : "run"), run, stations };
 }
 
+/**
+ * The interval that paces a run, {ms, what}, when the frame waited for the display (or the fps cap) and not for the
+ * game; else null. Such a frame time says nothing about the cost of the game: it reads the same before and after a fix.
+ */
+export function pacing(report) {
+  const setup = setupOf(report);
+  const t = runTiming(report);
+  if (classifyFrame(t, setup).bound !== "vsync") return null;
+  const off = (iv) => Math.min(...[1, 2].map((k) => Math.abs(t.frame_ms - k * iv.ms) / (k * iv.ms)));
+  return [...setup.intervals].sort((a, b) => off(a) - off(b))[0];
+}
+
+/**
+ * How far a frame time has to move while the frame waits in both runs, in ms. A frame that misses its interval comes a
+ * whole one later; anything well below that is the jitter of the wait (seen on a 240 Hz display: p99 0.2 ms up and
+ * down with the same game).
+ */
+export const pacedFloor = (interval) => interval.ms * 0.25;
+
 /** The bound of a saved benchmark run (default the baseline), for the plan of the audit; null without a report. */
 export function runBound(project, label = "baseline") {
   try {
@@ -864,10 +883,12 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
     const verdict = !moved ? "same" : (y < x) === lowerIsBetter ? "better" : "worse";
     return { metric: name, before: round(x), after: round(y), change_percent: change, verdict };
   };
+  const [paceA, paceB] = [pacing(a), pacing(b)];
+  const paced = paceA && paceB ? pacedFloor(paceA) : 0;
   const rows = [
-    row("frame_ms p50", a.frame_ms?.p50, b.frame_ms?.p50),
-    row("frame_ms p95", a.frame_ms?.p95, b.frame_ms?.p95),
-    row("frame_ms p99", a.frame_ms?.p99, b.frame_ms?.p99),
+    row("frame_ms p50", a.frame_ms?.p50, b.frame_ms?.p50, true, paced),
+    row("frame_ms p95", a.frame_ms?.p95, b.frame_ms?.p95, true, paced),
+    row("frame_ms p99", a.frame_ms?.p99, b.frame_ms?.p99, true, paced),
     row("frame_ms max", a.frame_ms?.max, b.frame_ms?.max),
     row("hitches", a.hitch_count, b.hitch_count),
     row("draw calls (avg)", a.monitors?.draw_calls?.avg, b.monitors?.draw_calls?.avg),
@@ -949,6 +970,7 @@ export function compare(project, baseLabel, newLabel, { noise = 5, visualLimit =
   if (!sameSetup) warnings.push(`The two runs differ in renderer, resolution, window size, GPU or probe: the numbers are not comparable.${differsText ? ` They differ in ${differsText}.` : ""}${allowDifferentHardware ? " Judged anyway (allow_different_hardware)." : ""}`);
   if (a.mode && b.mode && a.mode !== b.mode) warnings.push(`The two runs differ in mode (${a.mode} and ${b.mode}): they measured different things, so the numbers are not comparable. Measure again in the baseline's mode.`);
   if (/llvmpipe|lavapipe|swiftshader/i.test(String(b.adapter))) warnings.push("Software renderer: frame times show CPU-side and relative cost, not what a GPU will do. Draw calls, primitives, nodes and memory are exact.");
+  if (paced && performance === "same") warnings.push(`Both runs waited for ${paceA.what}, so the frame times cannot show what the change did. Look at the GPU and CPU rows; optimizer_experiment (action measure, then judge) proves a difference in them with repeated runs.`);
   if (spotChanged && worstVisual <= visualLimit) warnings.push(`One place in the picture of station ${worstSpot.station} changed (${worstSpot.percent}% of it, pixels ${worstSpot.box.slice(0, 2).join(",")} to ${worstSpot.box.slice(2).join(",")}), although the whole picture changed by only ${worstVisual}%: something appeared, vanished or is drawn differently there. Look at both screenshots.`);
   if (unseen) warnings.push(`Picture not compared: ${unseen}. To check that the picture stayed the same, measure both runs in stations mode with a display (not headless).`);
   return {

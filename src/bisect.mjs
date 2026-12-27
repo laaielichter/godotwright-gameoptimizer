@@ -176,7 +176,8 @@ export async function bisect(root, o) {
     if (!row) return finish({ ...base, verdict: "not measured", text: `${metric} has no value in these runs${o.headless ? " (headless runs draw nothing: draw calls and video memory are not measured)" : ""}.` });
     if (row.verdict !== "worse") {
       const few = runs < runsNeeded(judge.confidence) && !row.exact ? ` ${runs} runs can never prove a difference: pass ${runsNeeded(judge.confidence)} or more.` : "";
-      return finish({ ...base, verdict: "no regression proven", text: `${row.metric} is not proven worse at ${bad.slice(0, 10)} than at ${good.slice(0, 10)} (${row.before} -> ${row.after}, ${row.verdict}).${few}` });
+      const waits = row.judged === false ? " Every run waited for the display, so the frame times cannot show it: pass metric gpu_ms or render_cpu_ms." : "";
+      return finish({ ...base, verdict: "no regression proven", text: `${row.metric} is not proven worse at ${bad.slice(0, 10)} than at ${good.slice(0, 10)} (${row.before} -> ${row.after}, ${row.verdict}).${few}${waits}` });
     }
     const found = await search(commits.length, {
       budget: o.maxCommits ?? 20,

@@ -10,7 +10,7 @@ import { demo, call, snapshot } from "./helpers.mjs";
 import { cli, fakeRun, mini } from "./agent-fixtures.mjs";
 import { toolByName, TOOLS, FIXES } from "../src/tools.mjs";
 import { OptimizerError } from "../src/project.mjs";
-import { findGodot } from "../src/bench.mjs";
+import { compare, findGodot } from "../src/bench.mjs";
 import { choose, judgeMetric, mad, mannWhitney, median, normalCdf, normalQuantile, runsNeeded, shift } from "../src/stats.mjs";
 import { runExperiment, measureAction, moveFile, readSamples, judgeSets, readSet, METRIC_KEYS } from "../src/experiment.mjs";
 
@@ -799,4 +799,94 @@ test("report tables escape backslashes before pipes and keep each cell on one li
   const { mdRow } = await import("../src/experiment.mjs");
   assert.equal(mdRow(["a\\b|c", "two\nlines"]), "| a\\\\b\\|c | two lines |");
   assert.equal(mdRow(["end\\|x"]), "| end\\\\\\|x |");
+});
+
+// ---- frames that wait for the display ------------------------------------------------------------------------------
+
+/** Runs as a 240 Hz display paces them: the frame time is the refresh interval, the parts vary by `noise` percent. */
+const paced = (name, { gpu = 1.2, cpu = 0.8, script = 0.05, p99 = 4.28, frame = 4.164, hz = 240, noise = 1, ...rest } = {}, n = 5) => {
+  const set = mem(name, Array.from({ length: n }, () => rest));
+  set.runs.forEach((r, i) => {
+    const v = (x) => wobble(x, i, noise);
+    Object.assign(r.report, {
+      version: 3,
+      frame_ms: { p50: frame, p95: (frame + p99) / 2, p99: p99 + i * 0.004, max: p99 + 0.1 },
+      display: { headless: false, refresh_hz: hz, vsync_mode: 0, max_fps: 0, fixed_fps: 60, render_thread_separate: false, adapter_type: 2 },
+      timing: { gpu_ms: { p50: v(gpu) }, render_cpu_ms: { p50: v(cpu) }, script_ms: { p50: v(script) }, physics_ms: { p50: 0.02 }, draw_ms: { p50: frame - script - 0.05 }, probe_ms: { p50: 0.05 } },
+    });
+  });
+  return set;
+};
+const rowsOf = (r) => Object.fromEntries(r.metrics.map((m) => [m.key, m]));
+
+test("judge: while the display sets the pace, the time of the GPU and the CPU decides", () => {
+  const win = judgeSets(paced("before"), paced("after", { gpu: 1.05, cpu: 0.6 }));
+  assert.deepEqual([win.decision, win.verdict, win.better], ["keep", "improvement", ["gpu_ms", "render_cpu_ms"]]);
+  assert.match(win.reason, /^Significantly better: GPU ms \(p50\) -12\.5%/);
+  assert.match(win.notes.join(" "), /Every run waited for the refresh rate \(240 Hz\): the frame times cannot show what a change does/);
+  const rows = rowsOf(win);
+  assert.deepEqual([rows.frame_p50.judged, rows.frame_p99.judged, rows.gpu_ms.judged], [false, false, undefined]);
+  // Slower on the GPU is a regression, although the frame rate did not move.
+  const loss = judgeSets(paced("before"), paced("after", { gpu: 1.4 }));
+  assert.deepEqual([loss.decision, loss.verdict, loss.worse], ["revert", "regression", ["gpu_ms"]]);
+});
+
+test("judge: the jitter of a waiting frame is no regression, a frame that comes an interval late is", () => {
+  // +0.2 ms at p99 in every run: significant, 4.9% and only the wait.
+  const jitter = judgeSets(paced("before"), paced("after", { p99: 4.49 }));
+  assert.equal(jitter.verdict, "no significant change");
+  assert.equal(rowsOf(jitter).frame_p99.verdict, "unclear");
+  assert.match(jitter.reason, /These runs could show a change of the median GPU time/);
+  const late = judgeSets(paced("before"), paced("after", { p99: 8.33 }));
+  assert.equal(late.verdict, "regression");
+  assert.ok(late.worse.includes("frame_p99"));
+  // Every frame an interval late: 240 to 120 fps, both still in step with the display.
+  assert.ok(judgeSets(paced("before"), paced("after", { frame: 8.33, p99: 8.45 })).worse.includes("frame_p50"));
+});
+
+test("judge: hundredths of a millisecond decide nothing, whatever their percentage", () => {
+  const r = judgeSets(paced("before"), paced("after", { script: 0.08 }));
+  const row = rowsOf(r).script_ms;
+  assert.deepEqual([row.change_percent, row.verdict, r.verdict], [60, "unclear", "no significant change"]);
+  assert.doesNotMatch(r.reason, /largest move: script/);
+  const strict = judgeSets(paced("before"), paced("after", { script: 0.08, gpu: 1, noise: 0.2 }), { maxRegression: 5 });
+  assert.equal(strict.verdict, "improvement");
+});
+
+test("judge: while the game sets the pace the parts are shown and decide nothing, unless they are the objective", () => {
+  // The display could show 240 fps, the game makes about 100.
+  const slow = { frame: 10, p99: 12, cpu: 9 };
+  const [a, b] = [paced("before", slow), paced("after", { ...slow, gpu: 0.9 })];
+  const r = judgeSets(a, b);
+  assert.deepEqual([rowsOf(r).gpu_ms.verdict, rowsOf(r).gpu_ms.judged, r.verdict, r.notes], ["better", false, "no significant change", undefined]);
+  assert.equal(judgeSets(a, b, { objective: ["gpu_ms"] }).verdict, "improvement");
+  // One run in which the game set the pace: the frame times judge.
+  const mixed = paced("mixed");
+  mixed.runs[2].report.frame_ms.p50 = 5.2;
+  assert.equal(rowsOf(judgeSets(paced("before"), mixed)).frame_p50.judged, undefined);
+});
+
+test("judge: a frame time as the objective of waiting frames says what to name instead", () => {
+  const r = judgeSets(paced("before"), paced("after", { gpu: 0.9 }), { objective: ["frame_p50"] });
+  assert.equal(r.verdict, "no significant change");
+  assert.match(r.notes.join(" "), /cannot move while the frame waits: name gpu_ms or render_cpu_ms/);
+});
+
+test("compare: waiting frames that jitter are the same, with a warning that says what to look at", () => {
+  const t = tmp();
+  try {
+    const write = (name, set) => {
+      const file = join(t.dir, `${name}.json`);
+      writeFileSync(file, JSON.stringify(set.runs[0].report));
+      return file;
+    };
+    const base = write("base", paced("a"));
+    const jitter = compare({ root: t.dir }, base, write("jitter", paced("b", { p99: 4.6, gpu: 0.8 })));
+    assert.equal(jitter.metrics.find((m) => m.metric === "frame_ms p99").verdict, "same");
+    assert.equal(jitter.performance, "same");
+    assert.match(jitter.warnings.join(" "), /Both runs waited for the refresh rate \(240 Hz\).*optimizer_experiment/);
+    assert.equal(compare({ root: t.dir }, base, write("late", paced("c", { p99: 8.33 }))).performance, "worse");
+  } finally {
+    t.cleanup();
+  }
 });
