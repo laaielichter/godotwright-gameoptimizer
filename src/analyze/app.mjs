@@ -5,7 +5,6 @@
 // (default 60), application/run/max_fps (default 0 = no cap). The existing settings/high-physics-tick (above 60
 // ticks with interpolation on, in 3D) and settings/uncapped-fps (V-Sync off and no cap, in 3D) are left alone:
 // these rules stay quiet where those report.
-import { scanScript } from "../godot/gdscript.mjs";
 import { gameScenes, worldOf, isControl, numberOr } from "./scenes.mjs";
 
 export const APP = { ticks: 120, controlScenes: 5 };
@@ -26,7 +25,7 @@ export function analyze(project, ctx = {}) {
   for (const f of scripts) {
     const text = project.text(f);
     if (!text || !/accumulated_input/.test(text)) continue;
-    for (const l of scanScript(text).lines) {
+    for (const l of project.scan(f).lines) {
       if (ACCUMULATE_ON.test(l.code)) turnedBackOn = true;
       if (ACCUMULATE_OFF.test(l.code)) off.push({ file: f, line: l.n, func: l.func ?? null, code: l.raw.trim().slice(0, 140) });
     }

@@ -22,6 +22,7 @@ const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "webp", "tga", "bmp", "dds", "k
 const BINARY_EXT = new Set(["scn", "res", "lmbake", "occ"]);
 const DATA_EXT = new Set(["json", "cfg", "ini", "txt", "csv", "xml", "yml", "yaml", "toml"]);
 const NAME_RE = new RegExp(`^[^\\s"'<>|*?:\\\\]{1,200}\\.(?:${[...RESOURCE_EXT].join("|")})$`, "i");
+const WHITE = /\s/;
 const LOAD_CALL = /(?:\bload|\bload_threaded_request|\bchange_scene_to_file|\bLoad|\bLoadThreadedRequest|\bChangeSceneToFile)\s*(?:<[^<>()]*>)?\s*\(\s*$/;
 const DYNAMIC_AFTER = /^\s*(?:\+|%|\.format\s*\(|\.path_join\s*\(|\.plus_file\s*\()/;
 // Settings whose default is a file: Godot loads it when it exists even though project.godot does not name it.
@@ -95,7 +96,7 @@ export function codeStrings(text, cs = false) {
     let j = i + q.length;
     while (j < n) {
       if (verbatim && text[j] === '"' && text[j + 1] === '"') j += 2;
-      else if (text.startsWith(q, j)) break;
+      else if (text[j] === c && (!triple || (text[j + 1] === c && text[j + 2] === c))) break;
       else if (text[j] === "\\" && !verbatim) j += 2;
       else if (text[j] === "\n" && !triple && !verbatim) break;
       else j++;
@@ -379,7 +380,13 @@ export function buildDeps(project) {
       if (m) classes.set(m[1], f);
     }
     for (const s of codeStrings(text, cs)) {
-      const before = text.slice(Math.max(0, s.start - 80), s.start).replace(/[&^r@$]$/, "");
+      // Only a string after "(" or "extends" can be loaded: most are not, and need no look at the code before them.
+      let b = s.start - 1;
+      if ("&^r@$".includes(text[b])) b--;
+      while (b >= 0 && s.start - b <= 80 && WHITE.test(text[b])) b--;
+      const loadable = text[b] === "(" || text[b] === "s";
+      if (!loadable && !s.value) continue;
+      const before = loadable ? text.slice(Math.max(0, s.start - 80), s.start).replace(/[&^r@$]$/, "") : "";
       const after = text.slice(s.end, s.end + 40);
       const kind = /\bpreload\s*\(\s*$/.test(before) ? "preload" : !cs && /\bextends\s+$/.test(before) ? "extends" : LOAD_CALL.test(before) ? "load" : "string";
       if (pathString(f, s.value, kind, { text, index: s.start, after })) continue;

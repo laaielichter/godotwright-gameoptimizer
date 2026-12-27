@@ -45,7 +45,8 @@
   (0.2 ms at p99 on a 240 Hz display) could pass for a regression. `experiment` now judges such runs by the time of
   the GPU and of the CPU, `compare` says so, and `objective` and bisect's `metric` take `gpu_ms`, `render_cpu_ms`,
   `script_ms` and `physics_ms`. First numbers from a real GPU in `docs/experiments.md`.
-- Reading GDScript is faster on long lines: same result, about a third less audit time on most 200 KB test lines.
+- `audit` reads each GDScript file once instead of once per group of rules, and long lines faster: same findings, about
+  half the time on a 200 KB line full of quotes and an eighth less on 600 ordinary scripts.
 - `compare` and `experiment` see one object that vanished. Until now only the share of changed pixels over the whole
   picture counted (2%), so a house gone from view at 39 m (0.99% of the pixels) was still "improvement, picture
   unchanged". A compact place that changed as a whole (`worst_spot`, over `spot_limit`, default 0.2% of the picture) is

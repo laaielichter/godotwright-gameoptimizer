@@ -5,7 +5,7 @@
 // loop with script/instantiate-in-loop and spawn-and-free with script/spawn-free-churn.
 // Facts checked against the Godot 4.7 class reference (CanvasItem.queue_redraw, RichTextLabel) and the GDScript
 // docs on static typing (typed code compiles to typed instructions; `:=` infers the type).
-import { scanScript, hotFunctions } from "../godot/gdscript.mjs";
+import { hotFunctions } from "../godot/gdscript.mjs";
 import { frameRoots, annotate, reachable } from "./scripts.mjs";
 
 const SKIP_FILES = /(^|\/)(addons|tests?|qa|tools|gut|gdunit4?)\//;
@@ -146,7 +146,7 @@ export function analyze(project, ctx = {}, { maxFiles = 4000 } = {}) {
   for (const f of files) {
     const text = project.text(f);
     if (!text || TEST_SCRIPT.test(text)) continue;
-    const scan = scanScript(text);
+    const scan = project.scan(f);
     if (scan.toolScript && /extends\s+Editor/.test(text)) continue;
     const roots = frameRoots(scan).frame;
     const ann = new Map(scan.funcs.map((fn) => [fn, annotate(fn)]));
