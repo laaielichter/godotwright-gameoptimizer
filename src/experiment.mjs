@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { Project, OptimizerError, realOf } from "./project.mjs";
 import { audit } from "./audit.mjs";
-import { bench, compare, findGodot, loadReport } from "./bench.mjs";
+import { bench, compare, findGodot, loadReport, pacedFloor, pacing } from "./bench.mjs";
 import { journalEntries, undo } from "./journal.mjs";
 import { setupKey } from "./trend.mjs";
 import { sizeReport } from "./size.mjs";
@@ -31,6 +31,10 @@ export const METRICS = [
   ["frame_p95", "frame_ms p95", (r) => num(r.frame_ms?.p95), true],
   ["frame_p99", "frame_ms p99", (r) => num(r.frame_ms?.p99), true],
   ["hitches", "hitches", (r) => num(r.hitch_count), true],
+  ["gpu_ms", "GPU ms (p50)", (r) => gpu(r.timing?.gpu_ms?.p50), true],
+  ["render_cpu_ms", "CPU render ms (p50)", (r) => gpu(r.timing?.render_cpu_ms?.p50), true],
+  ["script_ms", "script ms (p50)", (r) => num(r.timing?.script_ms?.p50), true],
+  ["physics_ms", "physics ms (p50)", (r) => num(r.timing?.physics_ms?.p50), true],
   ["draw_calls", "draw calls (avg)", (r) => gpu(r.monitors?.draw_calls?.avg)],
   ["primitives", "primitives (avg)", (r) => gpu(r.monitors?.primitives?.avg)],
   ["video_mem", "video memory MB (max)", (r) => gpu(r.monitors?.video_mem_mb?.max)],
@@ -38,6 +42,12 @@ export const METRICS = [
   ["static_mem", "static memory MB (max)", (r) => num(r.monitors?.static_mem_mb?.max)],
   ["nodes", "nodes (max)", (r) => num(r.monitors?.nodes?.max)],
 ];
+// While the game sets the pace, the frame times judge and the parts of the frame are shown beside them; while the frame
+// waits for the display in every run, the frame times cannot move and the parts judge. Never both: each metric that
+// varies is one more chance of a difference that is not there.
+const FRAME_TIMES = new Set(["frame_p50", "frame_p95", "frame_p99"]);
+const PARTS = new Set(["gpu_ms", "render_cpu_ms", "script_ms", "physics_ms"]);
+const PART_MIN_MS = 0.05; // a smaller move of a part is not worth acting on, however sure it is
 /** `size` is the build size of the copy, read from its files: one exact value per state, no runs. */
 export const METRIC_KEYS = [...METRICS.map((m) => m[0]), "size"];
 
@@ -192,6 +202,12 @@ export function moveFile(from, to, rename = renameSync) {
 
 // ---- judging two sets -------------------------------------------------------------------------------------------
 
+/** The interval every run of both sets waited for, {ms, what}, or null when the game set the pace in any of them. */
+export function pacedBy(...sets) {
+  const all = sets.flatMap((s) => s.runs.map((r) => pacing(r.report)));
+  return all.length && all.every(Boolean) ? all[0] : null;
+}
+
 const setups = (set) => new Set(set.runs.map((r) => setupKey(r.report)));
 const software = (set) => set.runs.some((r) => /llvmpipe|lavapipe|swiftshader/i.test(String(r.report.adapter)));
 
@@ -209,6 +225,8 @@ function describe(row) {
  *   revert   a metric is significantly worse, the picture changed, a regression of `maxRegression` percent cannot
  *            be ruled out (when given), or nothing is significantly better.
  * `verdict` says which: improvement, regression, picture changed, no significant change, not comparable.
+ * A row with `judged: false` is shown and decides nothing: a part of the frame while the game sets the pace (unless it
+ * is an objective), a frame time while every run waited for the display.
  */
 export function judgeSets(before, after, { confidence = 0.95, minEffect = 2, objective = null, maxRegression = null, visualLimit = 2, size = null } = {}) {
   const notes = [];
@@ -233,6 +251,18 @@ export function judgeSets(before, after, { confidence = 0.95, minEffect = 2, obj
     rows.push({ key: "size", metric: "build size MB", ...judgeMetric([size.before], [size.after], { confidence, minEffect }), confidence });
   }
   for (const r of rows) delete r.runs;
+  const pace = pacedBy(before, after);
+  for (const r of rows) {
+    const moved = Math.abs(r.after - r.before);
+    if (PARTS.has(r.key)) {
+      if (moved < PART_MIN_MS && r.verdict !== "same") r.verdict = "unclear";
+      if (!pace && !objective?.includes(r.key)) r.judged = false;
+    } else if (pace && FRAME_TIMES.has(r.key) && moved < pacedFloor(pace)) {
+      if (r.verdict !== "same") r.verdict = "unclear";
+      r.judged = false;
+    }
+  }
+  if (pace) notes.push(`Every run waited for ${pace.what}: the frame times cannot show what a change does, so the time of the GPU and of the CPU decide instead. A GPU that waits may run at a lower clock, so read its milliseconds as a comparison, not as the frame rate it could reach.`);
   // The picture, from the screenshots of the first run of each set, when both have them.
   let picture = { visual: "not compared" };
   try {
@@ -243,13 +273,17 @@ export function judgeSets(before, after, { confidence = 0.95, minEffect = 2, obj
   }
   // The build size trades against speed by design (a visibility range is a line in a scene file, a stand-in is a
   // new file): it is always shown, counts as a win, and guards only when it is named as an objective.
-  const guards = rows.filter((r) => r.key !== "size" || objective?.includes("size"));
-  for (const r of rows) if (!guards.includes(r) && r.verdict === "worse") r.guard = false;
-  const goals = objective?.length ? rows.filter((r) => objective.includes(r.key)) : rows;
+  const judged = rows.filter((r) => r.judged !== false);
+  const guards = judged.filter((r) => r.key !== "size" || objective?.includes("size"));
+  for (const r of judged) if (!guards.includes(r) && r.verdict === "worse") r.guard = false;
+  const goals = objective?.length ? judged.filter((r) => objective.includes(r.key)) : judged;
   const worse = guards.filter((r) => r.verdict === "worse");
   const better = goals.filter((r) => r.verdict === "better");
   const done = (verdict, reason) => result(verdict, reason, { metrics: rows, picture, better: better.map((r) => r.key), worse: worse.map((r) => r.key) });
-  if (objective?.length && !goals.length) notes.push(`None of the objective metrics (${objective.join(", ")}) has a value in these runs.`);
+  if (objective?.length && !goals.length) {
+    const shown = rows.some((r) => objective.includes(r.key));
+    notes.push(shown ? `The objective (${objective.join(", ")}) cannot move while the frame waits: name gpu_ms or render_cpu_ms instead, or turn the frame limit off in the graphics driver.` : `None of the objective metrics (${objective.join(", ")}) has a value in these runs.`);
+  }
   if (worse.length) return done("regression", `Significantly worse: ${worse.map(describe).join("; ")}.`);
   if (picture.visual === "changed") return done("picture changed", `The screenshots differ in ${picture.worst_change_percent}% of the pixels at the worst station (limit ${visualLimit}%)${picture.worst_spot && picture.worst_change_percent <= visualLimit ? `, but one place of ${picture.worst_spot.percent}% of the picture changed as a whole at station ${picture.worst_spot.station}` : ""}: look at them before keeping this.`);
   if (maxRegression !== null) {
@@ -257,6 +291,7 @@ export function judgeSets(before, after, { confidence = 0.95, minEffect = 2, obj
     // metric does so by its values; a varying one by the upper end of its interval, in percent of the median
     // before, or (from a median of 0, where any rise is unbounded in percent) by an interval that ends at 0.
     const over = (r) => {
+      if (PARTS.has(r.key) && r.ci && r.ci[1] < PART_MIN_MS) return false; // hundredths of a ms are large in percent only
       if (r.exact) return r.change_percent === null ? r.after > r.before : r.change_percent > maxRegression;
       if (r.ci_percent) return r.ci_percent[1] > maxRegression;
       return !(r.ci && r.ci[1] <= 0);
@@ -269,9 +304,10 @@ export function judgeSets(before, after, { confidence = 0.95, minEffect = 2, obj
     }
   }
   if (better.length) return done("improvement", `Significantly better: ${better.map(describe).join("; ")}. Nothing is significantly worse.`);
-  const frame = rows.find((r) => r.key === "frame_p50");
-  const floor = frame && frame.detectable_percent !== null && frame.detectable_percent !== undefined ? ` These runs could show a change of the median frame time from about ${Math.max(frame.detectable_percent, minEffect)}% (run-to-run noise ${frame.noise_percent}%).` : "";
-  return done("no significant change", `No ${objective?.length ? "objective " : ""}metric is significantly better${goals.length ? ` (largest move: ${describe([...goals].sort((x, y) => Math.abs(y.change_percent ?? 0) - Math.abs(x.change_percent ?? 0))[0])})` : ""}.${floor}`);
+  const sized = goals.filter((r) => !PARTS.has(r.key) || Math.abs(r.after - r.before) >= PART_MIN_MS);
+  const frame = rows.find((r) => r.key === (pace ? "gpu_ms" : "frame_p50"));
+  const floor = frame && frame.detectable_percent !== null && frame.detectable_percent !== undefined ? ` These runs could show a change of the median ${pace ? "GPU" : "frame"} time from about ${Math.max(frame.detectable_percent, minEffect)}% (run-to-run noise ${frame.noise_percent}%).` : "";
+  return done("no significant change", `No ${objective?.length ? "objective " : ""}metric is significantly better${sized.length ? ` (largest move: ${describe([...sized].sort((x, y) => Math.abs(y.change_percent ?? 0) - Math.abs(x.change_percent ?? 0))[0])})` : ""}.${floor}`);
 }
 
 // ---- the copy -----------------------------------------------------------------------------------------------------
@@ -660,9 +696,11 @@ export function experimentStatus(opts) {
 const signed = (v) => (v === null || v === undefined ? "-" : `${v > 0 ? "+" : ""}${v}%`);
 const interval = (m) => (m.exact ? "exact" : m.ci_percent ? `${signed(m.ci_percent[0])} to ${signed(m.ci_percent[1])}` : "-");
 
+const verdictText = (m) => (m.judged === false && m.verdict !== "same" ? `${m.verdict} (shown only)` : m.verdict);
+
 export function metricsTable(metrics) {
   const head = ["metric", "before", "after", "change", "interval", "p", "noise", "verdict"];
-  const rows = metrics.map((m) => [m.metric, String(m.before), String(m.after), signed(m.change_percent), interval(m), m.exact ? "-" : String(m.p), m.exact ? "0%" : `${m.noise_percent}%`, m.verdict]);
+  const rows = metrics.map((m) => [m.metric, String(m.before), String(m.after), signed(m.change_percent), interval(m), m.exact ? "-" : String(m.p), m.exact ? "0%" : `${m.noise_percent}%`, verdictText(m)]);
   const w = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
   return [head, ...rows].map((r) => "  " + r.map((v, i) => (i === 0 || i === 7 ? v.padEnd(w[i]) : v.padStart(w[i]))).join("  ").trimEnd());
 }
@@ -684,7 +722,7 @@ export function experimentText(r) {
 
 /** One Markdown table row: line breaks become spaces, then backslashes and pipes are escaped, so no cell can end early. */
 export const mdRow = (cells) => `| ${cells.map((c) => String(c).replace(/[\r\n\u2028\u2029]+/g, " ").replace(/[\\|]/g, "\\$&")).join(" | ")} |`;
-const mdMetrics = (metrics) => [mdRow(["Metric", "Before", "After", "Change", "Interval", "p", "Noise", "Verdict"]), mdRow(["---", "---:", "---:", "---:", "---:", "---:", "---:", "---"]), ...metrics.map((m) => mdRow([m.metric, m.before, m.after, signed(m.change_percent), interval(m), m.exact ? "-" : m.p, m.exact ? "0%" : `${m.noise_percent}%`, m.verdict]))];
+const mdMetrics = (metrics) => [mdRow(["Metric", "Before", "After", "Change", "Interval", "p", "Noise", "Verdict"]), mdRow(["---", "---:", "---:", "---:", "---:", "---:", "---:", "---"]), ...metrics.map((m) => mdRow([m.metric, m.before, m.after, signed(m.change_percent), interval(m), m.exact ? "-" : m.p, m.exact ? "0%" : `${m.noise_percent}%`, verdictText(m)]))];
 
 export function experimentMarkdown(r) {
   const L = [`# Experiment ${r.experiment}`, "", `${r.counts.tried} fixes tried one at a time on a copy of the project (${r.source === "replay" ? "replayed from recorded runs" : `${r.settings.runs} runs per state`}): **${r.counts.kept} kept**, ${r.counts.reverted} reverted, ${r.counts.skipped} skipped. A fix is kept only when a metric is significantly better at ${Math.round(r.settings.confidence * 100)}% confidence by more than ${r.settings.min_effect_percent}% and no metric is significantly worse.`, ""];

@@ -40,6 +40,11 @@
 
 ### Changed
 
+- `experiment`, `compare` and `bisect` see when the display sets the pace. A driver can hold a game at the refresh rate
+  although the probe turns V-Sync off; the frame time then reads the same before and after every fix, and its jitter
+  (0.2 ms at p99 on a 240 Hz display) could pass for a regression. `experiment` now judges such runs by the time of
+  the GPU and of the CPU, `compare` says so, and `objective` and bisect's `metric` take `gpu_ms`, `render_cpu_ms`,
+  `script_ms` and `physics_ms`. First numbers from a real GPU in `docs/experiments.md`.
 - Reading GDScript is faster on long lines: same result, about a third less audit time on most 200 KB test lines.
 - `compare` and `experiment` see one object that vanished. Until now only the share of changed pixels over the whole
   picture counted (2%), so a house gone from view at 39 m (0.99% of the pixels) was still "improvement, picture
