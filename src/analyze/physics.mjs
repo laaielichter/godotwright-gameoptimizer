@@ -2,7 +2,7 @@
 // pairs, avoidance agents, navigation baked on the main thread, and animation that keeps running off screen.
 // Every property, default, enum value and method here was checked against the Godot 4.7 class reference and the
 // engine source from 4.3-stable to master.
-import { scanScript, hotFunctions, HOT_FUNCS } from "../godot/gdscript.mjs";
+import { hotFunctions, HOT_FUNCS } from "../godot/gdscript.mjs";
 import { gameScripts, MAX_SCRIPTS } from "./scripts.mjs";
 import { applyIgnores } from "../config.mjs";
 
@@ -272,7 +272,7 @@ function scriptFindings(project) {
   for (const f of files) {
     const text = project.text(f);
     if (!text || !/bake_navigation_|NavigationServer[23]D\.(bake|parse|region_bake)/.test(text)) continue;
-    const scan = scanScript(text);
+    const scan = project.scan(f);
     const hot = hotFunctions(scan);
     for (const fn of scan.funcs) {
       for (const l of fn.lines) {
@@ -486,13 +486,13 @@ function feelFindings(project, ctx) {
   for (const f of project.ext(".gd")) {
     if (interpOn) break;
     const text = project.text(f) ?? "";
-    if (/physics_interpolation/.test(text) && INTERP_IN_CODE.test(scanScript(text).lines.map((l) => l.code).join("\n"))) interpOn = true;
+    if (/physics_interpolation/.test(text) && INTERP_IN_CODE.test(project.scan(f).lines.map((l) => l.code).join("\n"))) interpOn = true;
   }
 
   for (const file of index.files) {
     const text = project.text(file);
     if (!text || !/_physics_process|_integrate_forces|_process/.test(text)) continue;
-    const scan = scanScript(text);
+    const scan = project.scan(file);
     const base = index.baseOf(file) ?? "";
     const physics = reachFrom(scan, PHYSICS_ROOTS);
     const idle = reachFrom(scan, ["_process"]);

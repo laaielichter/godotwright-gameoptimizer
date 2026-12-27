@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, existsSync, statSync, realpathSync } from "n
 import { join, resolve, relative, dirname, basename, extname, isAbsolute, posix } from "node:path";
 import { parseSections, writeSections, makeSection } from "./godot/tscn.mjs";
 import { parseVariant } from "./godot/variant.mjs";
+import { scanScript } from "./godot/gdscript.mjs";
 
 export class OptimizerError extends Error {
   /** `code`: a stable word for what went wrong, for callers that branch on it (MCP error results carry it). */
@@ -48,6 +49,7 @@ export function findProjectRoot(start = ".") {
 const SKIP_DIRS = new Set([".godot", ".git", ".import", "node_modules", ".gameoptimizer"]);
 /** project.godot's config_version from Godot 4.0 on (ProjectSettings::CONFIG_VERSION); Godot 3.x writes 4. */
 const GODOT4_CONFIG_VERSION = 5;
+const SCAN_CACHE_CHARS = 8_000_000;
 
 export class Project {
   /**
@@ -78,6 +80,8 @@ export class Project {
     this.files = []; // res-relative paths with forward slashes
     this.byExt = new Map();
     this._text = new Map();
+    this._scan = new Map();
+    this._scanned = 0; // characters of the scripts in _scan
     this._import = new Map();
     // With application/config/use_hidden_project_data_directory off, Godot keeps its data in godot/, not .godot/.
     this._dataDir = this.setting("application/config/use_hidden_project_data_directory") === false ? "godot" : ".godot";
@@ -185,8 +189,30 @@ export class Project {
     }
     return this._text.get(k);
   }
+  /**
+   * The scan of a GDScript file (scanScript), read once for every rule that asks: do not change what it returns. Beyond
+   * SCAN_CACHE_CHARS of scripts a scan is made anew each time, so a very large project does not fill the memory.
+   */
+  scan(resPath) {
+    const k = this.rel(resPath);
+    const text = this.text(k) ?? "";
+    const kept = this._scan.get(k);
+    if (kept?.text === text) return kept.scan;
+    this.dropScan(k);
+    const scan = scanScript(text);
+    if (this._scanned + text.length <= SCAN_CACHE_CHARS) {
+      this._scan.set(k, { text, scan });
+      this._scanned += text.length;
+    }
+    return scan;
+  }
+  dropScan(key) {
+    this._scanned -= this._scan.get(key)?.text.length ?? 0;
+    this._scan.delete(key);
+  }
   invalidate(resPath) {
     this._text.delete(this.rel(resPath));
+    this.dropScan(this.rel(resPath));
     this._import.delete(this.rel(resPath));
   }
   /** A project setting by its full path, e.g. "rendering/scaling_3d/mode". Undefined when not set (engine default). */

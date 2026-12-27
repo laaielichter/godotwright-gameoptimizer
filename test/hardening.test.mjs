@@ -169,6 +169,21 @@ test("a 200 KB line of spaces, quotes, brackets or % in per-frame code is read i
   }
 });
 
+test("a script is scanned once per project, and again after it changed", () => {
+  const p = project({ "a.gd": "extends Node\nfunc _process(_d):\n\tpass\n" });
+  try {
+    const game = new Project(p.dir);
+    const scan = game.scan("a.gd");
+    assert.equal(game.scan("res://a.gd"), scan);
+    writeFileSync(join(p.dir, "a.gd"), "extends Node3D\nfunc _ready():\n\tpass\n");
+    game.invalidate("a.gd");
+    assert.deepEqual([game.scan("a.gd").extends, game.scan("a.gd").funcs[0].name], ["Node3D", "_ready"]);
+    assert.deepEqual(game.scan("missing.gd").funcs, []);
+  } finally {
+    p.cleanup();
+  }
+});
+
 test("the per-frame rules read a 200 KB declaration or for line in well under a second", () => {
   const s = " ".repeat(200_000);
   const p = project({

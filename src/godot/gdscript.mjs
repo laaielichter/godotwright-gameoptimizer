@@ -53,8 +53,8 @@ export function scanScript(text) {
   const inString = new Set(); // lines that begin inside a multi-line string
   let inTriple = null;
   for (let i = 0; i < raw.length; i++) {
-    let src = raw[i];
-    let code = "";
+    const src = raw[i];
+    const parts = []; // joined once: a line of very many short strings is slow to build piece by piece
     let j = 0;
     if (inTriple) {
       inString.add(i + 1);
@@ -64,37 +64,38 @@ export function scanScript(text) {
         continue;
       }
       j = end + 3;
-      code = " ".repeat(j);
+      parts.push(" ".repeat(j));
       inTriple = null;
     }
     while (j < src.length) {
       const c = src[j];
       if (c === "#") break;
       if (c === '"' || c === "'") {
-        if (src.startsWith(c.repeat(3), j)) {
-          const end = src.indexOf(c.repeat(3), j + 3);
+        if (src[j + 1] === c && src[j + 2] === c) {
+          const triple = c === '"' ? '"""' : "'''";
+          const end = src.indexOf(triple, j + 3);
           if (end < 0) {
-            inTriple = c.repeat(3);
-            code += '""';
-            j = src.length;
+            inTriple = triple;
+            parts.push('""');
             break;
           }
-          code += '""' + " ".repeat(end + 3 - j - 2);
+          parts.push('""', " ".repeat(end + 1 - j));
           j = end + 3;
           continue;
         }
         let k = j + 1;
         while (k < src.length && src[k] !== c) k += src[k] === "\\" ? 2 : 1;
-        code += c + " ".repeat(Math.max(0, k - j - 1)) + c;
+        parts.push(c, " ".repeat(Math.max(0, k - j - 1)), c);
         j = k + 1;
         continue;
       }
-      // Code up to the next quote or comment is added in one piece: a character at a time is slow on a long line.
+      // Code up to the next quote or comment is added in one piece.
       QUOTE_OR_COMMENT.lastIndex = j;
       const next = QUOTE_OR_COMMENT.exec(src)?.index ?? src.length;
-      code += src.slice(j, next);
+      parts.push(src.slice(j, next));
       j = next;
     }
+    const code = parts.join("");
     const m = /^[\t ]*/.exec(src)[0];
     const indent = code.trim() === "" ? -1 : m.replace(/\t/g, "    ").length;
     lines.push({ n: i + 1, indent, code, raw: src });

@@ -1,5 +1,5 @@
 // GDScript rules: per-frame work, main-thread hitches and code that builds the world one node at a time.
-import { scanScript, loopBound } from "../godot/gdscript.mjs";
+import { loopBound } from "../godot/gdscript.mjs";
 
 const RULES = [
   // Per-frame lookups.
@@ -281,7 +281,7 @@ export function physicsCallsOutsidePhysics(project) {
   for (const f of project.ext(".gd")) {
     const text = skip(f) ? null : project.text(f);
     if (!text || !PHYSICS_CALL.test(text) || TEST_SCRIPT.test(text)) continue;
-    const scan = scanScript(text);
+    const scan = project.scan(f);
     if ((scan.toolScript && /extends\s+Editor/.test(text)) || /2D$/.test(scan.extends ?? "")) continue;
     const inPhysics = reachable(scan, frameRoots(scan).physics, (fn, i) => fn.lines[i].code);
     const fromElsewhere = reachable(scan, scan.funcs.map((fn) => fn.name).filter((n) => !inPhysics.has(n)), (fn, i) => fn.lines[i].code);
@@ -363,7 +363,7 @@ export function analyzeScripts(project, { maxFiles = MAX_SCRIPTS } = {}) {
   for (const f of files) {
     const text = project.text(f);
     if (!text) continue;
-    const scan = scanScript(text);
+    const scan = project.scan(f);
     const roots = frameRoots(scan).frame;
     if (scan.funcs.some((x) => x.name === "_process" || x.name === "_physics_process")) processScripts++;
     const threaded = /WorkerThreadPool|Thread\.new\(\)/.test(text);
